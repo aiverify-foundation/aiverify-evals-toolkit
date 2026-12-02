@@ -89,7 +89,7 @@ jobs:
           # Start FastAPI server in background
           source venv_moonshot_core/bin/activate
           cd moonshot_core
-          python run_api.py &
+          python __main__.py --api &
           FASTAPI_PID=$!
           
           # Wait for server to start

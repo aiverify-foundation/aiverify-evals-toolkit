@@ -141,7 +141,7 @@ start_api() {
   # macOS mktemp requires the XXXXXX template at the end of the path (no suffix after it).
   FASTAPI_LOG="$(mktemp "${TMPDIR:-/tmp}/moonshot-e2e-api.XXXXXX")"
   cd "${ROOT}/moonshot_core"
-  python run_api.py >"${FASTAPI_LOG}" 2>&1 &
+  python __main__.py --api >"${FASTAPI_LOG}" 2>&1 &
   FASTAPI_PID=$!
   sleep 1
   if ! kill -0 "${FASTAPI_PID}" 2>/dev/null; then

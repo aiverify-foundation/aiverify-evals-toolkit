@@ -1278,16 +1278,16 @@ else:
 __all__ = ["app"]
 
 
-def serve():
+def serve(host: str = "0.0.0.0", port: int = 8000, reload: bool = True):
     """Serve the FastAPI application."""
     from entrypoints.feature_flag_codegen import maybe_generate_feature_flags
 
     maybe_generate_feature_flags()
     uvicorn.run(
         "src.entrypoints.api:app",
-        host="0.0.0.0",
-        port=8000,
-        reload=True,
+        host=host,
+        port=port,
+        reload=reload,
         log_level="info",
         log_config=None,
     )

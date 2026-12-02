@@ -2,7 +2,7 @@
 """Generate typed feature-flag name constants from feature_flags.txt.
 
 Edit moonshot_core/data/feature_flags.txt, then regenerate via the usual
-start/build commands (npm run dev/build, poetry run moonshot-web / run_api.py),
+start/build commands (npm run dev/build, poetry run moonshot-web / python __main__.py --api),
 or run this script directly:
 
     python3 scripts/generate_feature_flags.py

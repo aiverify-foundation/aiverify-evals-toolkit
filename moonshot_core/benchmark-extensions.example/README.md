@@ -39,7 +39,7 @@ Set `MOONSHOT_BENCHMARK_EXTENSIONS_DIR` to this folder so the API loads it. Ther
 
 ```bash
 export MOONSHOT_BENCHMARK_EXTENSIONS_DIR="$PWD/benchmark-extensions.example"   # from moonshot_core/
-python run_api.py
+python __main__.py --api
 ```
 
 ## Docker

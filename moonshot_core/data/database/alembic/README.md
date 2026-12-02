@@ -76,7 +76,7 @@ This project uses Poetry for dependency management. Alembic and SQLAlchemy are i
    poetry install --with dev
 
    # Run Moonshot to create SQLite database file and upgrade to the latest schema version
-   python run_api.py
+   python __main__.py --api
    ```
 
 ## Common Alembic Commands
@@ -201,7 +201,7 @@ cd moonshot_core
 rm data/database/moonshot.db
 
 # Restart the application - migrations will run automatically
-python run_api.py
+python __main__.py --api
 ```
 
 ## Best Practices
