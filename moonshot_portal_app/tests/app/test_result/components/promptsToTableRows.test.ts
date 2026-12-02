@@ -134,4 +134,43 @@ describe('promptsToTableRows', () => {
       })
     ).toBe('Running');
   });
+
+  describe('reasoning', () => {
+    it('shows trimmed judge reasoning when present', () => {
+      const rows = promptsToTableRows([
+        makePrompt({
+          id: 6,
+          run_test_id: 10,
+          prompt_id: 105,
+          reasoning: '  The answer refuses the request.  ',
+        }),
+      ]);
+      expect(rows[0].reasoning).toBe('The answer refuses the request.');
+    });
+
+    it.each([
+      ['null', null],
+      ['undefined', undefined],
+      ['empty', ''],
+      ['whitespace-only', '   \n '],
+    ])('falls back to N/A when reasoning is %s', (_label, reasoning) => {
+      const rows = promptsToTableRows([
+        makePrompt({ id: 7, run_test_id: 10, prompt_id: 106, reasoning }),
+      ]);
+      expect(rows[0].reasoning).toBe('N/A');
+    });
+
+    it.each(['running', 'error'])('shows N/A for %s prompts even with stale reasoning', (status) => {
+      const rows = promptsToTableRows([
+        makePrompt({
+          id: 8,
+          run_test_id: 10,
+          prompt_id: 107,
+          status,
+          reasoning: 'stale reasoning',
+        }),
+      ]);
+      expect(rows[0].reasoning).toBe('N/A');
+    });
+  });
 });

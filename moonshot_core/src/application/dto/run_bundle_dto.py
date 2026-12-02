@@ -294,6 +294,8 @@ class BenchmarkRunTestPromptResponseDTO(BaseModel):
     error_message: Optional[str] = None
     #: Latest per-prompt error source: "connector" or "metric" (API-enriched).
     error_source: Optional[str] = None
+    #: Latest metric (judge) reasoning from benchmark_run_test_prompt_metric_reasoning (API-enriched).
+    reasoning: Optional[str] = None
 
     @computed_field
     @property

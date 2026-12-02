@@ -20,6 +20,7 @@ function row(overrides: Partial<TestResultTableRow>): TestResultTableRow {
     prompt: "p",
     target: "t",
     response: "r",
+    reasoning: "N/A",
     evaluation: "e",
     score: 1,
     yourVerdict: null,

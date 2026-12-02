@@ -120,3 +120,11 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* Hide the table's bottom horizontal scrollbar; a mirrored scrollbar is rendered above the table instead. */
+.table-scroll-top-bar [data-slot="table-container"] {
+  scrollbar-width: none;
+}
+.table-scroll-top-bar [data-slot="table-container"]::-webkit-scrollbar {
+  display: none;
+}

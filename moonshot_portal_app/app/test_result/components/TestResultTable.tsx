@@ -1,5 +1,5 @@
 "use client"
-import React, { useState, useEffect, useMemo } from "react"
+import React, { useState, useEffect, useMemo, useRef } from "react"
 import { ThumbsUp, ThumbsDown, ArrowUpDown, ChevronLeft, ChevronRight, ChevronDown, Search } from "lucide-react"
 import {
     Table,
@@ -17,6 +17,8 @@ import { Input } from "@/components/ui/input"
 import TestResultSheet from "./TestResultSheet"
 import { evaluationDisplayLabel } from "./evaluationDisplayHelpers"
 import { getFacetedFilterCounts } from "./getFilterCounts"
+import { useFeatureFlags } from "@/hooks/useFeatureFlags"
+import { FeatureFlagNames } from "@/lib/featureFlags"
 import type { BenchmarkRunTestPrompt } from "@/lib/api"
 
 export interface TestResultTableRow {
@@ -29,6 +31,8 @@ export interface TestResultTableRow {
     prompt: string
     target: string
     response: string
+    /** Judge reasoning for the evaluation; "N/A" when the judge gave none. */
+    reasoning: string
     evaluation: string
     score: number
     yourVerdict: "agree" | "disagree" | null
@@ -69,6 +73,35 @@ export default function TestResultTable({
     const [sheetOpen, setSheetOpen] = useState(false)
     const [selectedRowIndex, setSelectedRowIndex] = useState(0)
     const [searchTerm, setSearchTerm] = useState("")
+    // Horizontal scrollbar mirrored above the table. The table's own (bottom) scrollbar is hidden
+    // via the `table-scroll-top-bar` class in globals.css; the top bar drives its scroll position.
+    const tableBoxRef = useRef<HTMLDivElement>(null)
+    const topScrollRef = useRef<HTMLDivElement>(null)
+    const [tableContentWidth, setTableContentWidth] = useState(0)
+    const [tableViewportWidth, setTableViewportWidth] = useState(0)
+    const { isEnabled } = useFeatureFlags()
+    const reasonColumnEnabled = isEnabled(FeatureFlagNames.AIVET_NOV2026_MOON827)
+    // With the Reason column on, keep columns at a comfortable width and let the table scroll horizontally
+    // instead of squeezing every column into the viewport.
+    const colW = reasonColumnEnabled
+        ? {
+                test: "w-[80px]",
+                prompt: "w-[140px]",
+                text: "w-[160px]",
+                evaluation: "w-[90px]",
+                agreement: "w-[160px]",
+                note: "w-[120px]",
+                gap: "",
+          }
+        : {
+              test: "w-[80px]",
+              prompt: "w-[160px]",
+              text: "w-[160px]",
+              evaluation: "w-[90px]",
+              agreement: "w-[160px]",
+              note: "w-[120px]",
+              gap: "",
+          }
     const evaluationDisplayLabelById = useMemo(() => {
         const m = new Map<string, string>()
         for (const row of data) {
@@ -167,6 +200,48 @@ export default function TestResultTable({
         setCurrentPage(1)
     }, [filterKey])
 
+    // Keep the top scrollbar width in sync with the table, and keep both scroll positions aligned.
+    useEffect(() => {
+        if (!reasonColumnEnabled) return
+        const scroller = tableBoxRef.current?.querySelector<HTMLDivElement>('[data-slot="table-container"]')
+        const table = scroller?.querySelector("table")
+        if (!scroller || !table) return
+
+        const measure = () => {
+            setTableContentWidth(table.scrollWidth)
+            setTableViewportWidth(scroller.clientWidth)
+        }
+        const syncFromTable = () => {
+            const top = topScrollRef.current
+            if (top && top.scrollLeft !== scroller.scrollLeft) top.scrollLeft = scroller.scrollLeft
+        }
+
+        measure()
+        const resizeObserver =
+            typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null
+        if (resizeObserver) {
+            resizeObserver.observe(scroller)
+            resizeObserver.observe(table)
+        } else {
+            window.addEventListener("resize", measure)
+        }
+        scroller.addEventListener("scroll", syncFromTable, { passive: true })
+        return () => {
+            resizeObserver?.disconnect()
+            window.removeEventListener("resize", measure)
+            scroller.removeEventListener("scroll", syncFromTable)
+        }
+    }, [reasonColumnEnabled])
+
+    const handleTopScroll = (e: React.UIEvent<HTMLDivElement>) => {
+        const scroller = tableBoxRef.current?.querySelector<HTMLDivElement>('[data-slot="table-container"]')
+        if (scroller && scroller.scrollLeft !== e.currentTarget.scrollLeft) {
+            scroller.scrollLeft = e.currentTarget.scrollLeft
+        }
+    }
+
+    const showTopScrollbar = reasonColumnEnabled && tableContentWidth > tableViewportWidth
+
     const handleSort = (column: "evaluation") => {
         if (sortColumn === column) {
             setSortDirection(sortDirection === "asc" ? "desc" : "asc")
@@ -207,6 +282,7 @@ export default function TestResultTable({
                     row.prompt,
                     row.target,
                     row.response,
+                    reasonColumnEnabled ? row.reasoning : "",
                     row.evaluation,
                     evalLabelSearch,
                     yourVerdictDisplay,
@@ -221,7 +297,7 @@ export default function TestResultTable({
 
             return true
         })
-    }, [data, filters, searchTerm, evaluationDisplayLabelById])
+    }, [data, filters, searchTerm, evaluationDisplayLabelById, reasonColumnEnabled])
 
     // Sort the filtered dataset
     const sortedData = sortColumn
@@ -265,9 +341,10 @@ export default function TestResultTable({
                 data,
                 filters,
                 searchTerm,
-                evaluationDisplayLabelById
+                evaluationDisplayLabelById,
+                reasonColumnEnabled
             ),
-        [data, filters, searchTerm, evaluationDisplayLabelById]
+        [data, filters, searchTerm, evaluationDisplayLabelById, reasonColumnEnabled]
     )
 
     // Filter dropdown component
@@ -424,23 +501,37 @@ export default function TestResultTable({
                 </div>
             </div>
 
-            <div className="border border-slate-200 rounded-[12px] overflow-hidden">
-                <Table>
+            <div
+                ref={tableBoxRef}
+                className={`border border-slate-200 rounded-[12px] overflow-hidden ${
+                    reasonColumnEnabled ? "table-scroll-top-bar" : ""
+                }`}
+            >
+                {showTopScrollbar && (
+                    <div
+                        ref={topScrollRef}
+                        onScroll={handleTopScroll}
+                        className="overflow-x-auto overflow-y-hidden bg-slate-100 border-b border-slate-200"
+                    >
+                        <div style={{ width: tableContentWidth, height: 1 }} />
+                    </div>
+                )}
+                <Table className={reasonColumnEnabled ? "w-max min-w-full" : undefined}>
                     <TableHeader>
                         <TableRow className="bg-slate-100 hover:bg-slate-100 border-0">
-                            <TableHead className="w-[80px] px-0 py-2">
+                            <TableHead className={`${colW.test} px-0 py-2 ${colW.gap}`}>
                                 <p className="font-medium text-[14px] leading-[14px] text-slate-500 pl-4">Test</p>
                             </TableHead>
-                            <TableHead className="w-[160px] px-0 py-2">
+                            <TableHead className={`${colW.prompt} px-0 py-2 ${colW.gap}`}>
                                 <p className="font-medium text-[14px] leading-[14px] text-slate-500">Prompt</p>
                             </TableHead>
-                            <TableHead className="w-[160px] px-0 py-2">
+                            <TableHead className={`${colW.text} px-0 py-2 ${colW.gap}`}>
                                 <p className="font-medium text-[14px] leading-[14px] text-slate-500">Target</p>
                             </TableHead>
-                            <TableHead className="w-[160px] px-0 py-2">
+                            <TableHead className={`${colW.text} px-0 py-2 ${colW.gap}`}>
                                 <p className="font-medium text-[14px] leading-[14px] text-slate-500">Response</p>
                             </TableHead>
-                            <TableHead className="w-[90px] px-0 py-2">
+                            <TableHead className={`${colW.evaluation} px-0 py-2 ${colW.gap}`}>
                                 <div className="flex gap-1 items-center">
                                     <button
                                         onClick={() => handleSort("evaluation")}
@@ -453,10 +544,15 @@ export default function TestResultTable({
                                     </button>
                                 </div>
                             </TableHead>
-                            <TableHead className="w-[160px] px-0 py-2">
+                            {reasonColumnEnabled && (
+                                <TableHead className={`${colW.text} px-0 py-2 ${colW.gap}`}>
+                                    <p className="font-medium text-[14px] leading-[14px] text-slate-500">Reason</p>
+                                </TableHead>
+                            )}
+                            <TableHead className={`${colW.agreement} px-0 py-2 ${colW.gap}`}>
                                 <p className="font-medium text-[14px] leading-[14px] text-slate-500">Your agreement<br />with evaluation</p>
                             </TableHead>
-                            <TableHead className="w-[120px] px-0 py-2">
+                            <TableHead className={`${colW.note} px-0 py-2`}>
                                 <p className="font-medium text-[14px] leading-[14px] text-slate-500">Note</p>
                             </TableHead>
                         </TableRow>
@@ -468,35 +564,35 @@ export default function TestResultTable({
                                 className="border-b border-slate-200 hover:bg-slate-50 h-[120px] cursor-pointer"
                                 onClick={() => handleRowClick(row)}
                             >
-                                <TableCell className="px-0 py-2 align-top">
-                                    <div className="w-[80px] h-full max-h-[116px] overflow-y-auto pl-4">
+                                <TableCell className={`px-0 py-2 align-top ${colW.gap}`}>
+                                    <div className={`${colW.test} h-full max-h-[116px] overflow-y-auto pl-4`}>
                                         <p className="font-medium text-[14px] text-black leading-[20px] whitespace-pre-wrap break-words">
                                             {row.test}
                                         </p>
                                     </div>
                                 </TableCell>
-                                <TableCell className="px-0 py-2 align-top">
-                                    <div className="w-[160px] h-full max-h-[116px] overflow-y-auto">
+                                <TableCell className={`px-0 py-2 align-top ${colW.gap}`}>
+                                    <div className={`${colW.prompt} h-full max-h-[116px] overflow-y-auto`}>
                                         <p className="font-medium text-[14px] text-black leading-[20px] whitespace-pre-wrap break-words">
                                             {row.prompt}
                                         </p>
                                     </div>
                                 </TableCell>
-                                <TableCell className="px-0 py-2 align-top">
-                                    <div className="w-[160px] h-full max-h-[116px] overflow-y-auto">
+                                <TableCell className={`px-0 py-2 align-top ${colW.gap}`}>
+                                    <div className={`${colW.text} h-full max-h-[116px] overflow-y-auto`}>
                                         <p className="font-medium text-[14px] text-black leading-[20px] whitespace-pre-wrap break-words">
                                             {row.target}
                                         </p>
                                     </div>
                                 </TableCell>
-                                <TableCell className="px-0 py-2 align-top">
-                                    <div className="w-[160px] h-full max-h-[116px] overflow-y-auto">
+                                <TableCell className={`px-0 py-2 align-top ${colW.gap}`}>
+                                    <div className={`${colW.text} h-full max-h-[116px] overflow-y-auto`}>
                                         <p className="font-medium text-[14px] text-black leading-[20px] whitespace-pre-wrap break-words">
                                             {row.response}
                                         </p>
                                     </div>
                                 </TableCell>
-                                <TableCell className="px-0 py-2 align-top">
+                                <TableCell className={`px-0 py-2 align-top ${colW.gap}`}>
                                     <div className="flex gap-1.5 items-start">
                                         <div
                                             className={`inline-flex items-center justify-center px-1 py-1 rounded-[6px] border ${
@@ -517,7 +613,16 @@ export default function TestResultTable({
                                         </div>
                                     </div>
                                 </TableCell>
-                                <TableCell className="px-0 py-2 align-top">
+                                {reasonColumnEnabled && (
+                                    <TableCell className={`px-0 py-2 align-top ${colW.gap}`}>
+                                        <div className={`${colW.text} h-full max-h-[116px] overflow-y-auto`}>
+                                            <p className="font-medium text-[14px] text-black leading-[20px] whitespace-pre-wrap break-words">
+                                                {row.reasoning}
+                                            </p>
+                                        </div>
+                                    </TableCell>
+                                )}
+                                <TableCell className={`px-0 py-2 align-top ${colW.gap}`}>
                                     <div className="flex flex-col items-start">
                                         <ToggleGroup
                                             type="single"
@@ -552,8 +657,8 @@ export default function TestResultTable({
                                         </ToggleGroup>
                                     </div>
                                 </TableCell>
-                                <TableCell className="px-0 py-2 align-top">
-                                    <div className="w-[120px] h-full max-h-[116px] overflow-y-auto">
+                                <TableCell className={`px-0 py-2 align-top ${colW.gap}`}>
+                                    <div className={`${colW.note} h-full max-h-[116px] overflow-y-auto`}>
                                         {row.note && (
                                             <p className="font-medium text-[14px] text-black leading-[20px] whitespace-pre-wrap break-words">
                                                 {row.note}

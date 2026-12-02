@@ -23,7 +23,8 @@ function adjustedKey(row: TestResultTableRow): string {
 function matchesSearch(
   row: TestResultTableRow,
   searchTerm: string,
-  evalLabel: string
+  evalLabel: string,
+  includeReasoning: boolean
 ): boolean {
   if (!searchTerm.trim()) return true
 
@@ -40,6 +41,7 @@ function matchesSearch(
     row.prompt,
     row.target,
     row.response,
+    includeReasoning ? row.reasoning : "",
     row.evaluation,
     evalLabel,
     yourVerdictDisplay,
@@ -81,12 +83,14 @@ function emptyCounts(): FilterCounts {
 /**
  * Amazon-style faceted counts: for each dimension D, count options over rows
  * that match all active filters except D (plus search).
+ * `includeReasoningInSearch` must match whether the Reason column is shown.
  */
 export function getFacetedFilterCounts(
   rows: TestResultTableRow[],
   filters: FilterState,
   searchTerm: string,
-  evalLabels: Map<string, string>
+  evalLabels: Map<string, string>,
+  includeReasoningInSearch = false
 ): FilterCounts {
   const counts = emptyCounts()
   const dimensions: FacetDimension[] = [
@@ -102,7 +106,7 @@ export function getFacetedFilterCounts(
       const evalLabel = evalLabels.get(row.id) ?? ""
       // Keep other active filters; skip the filter for this dimension.
       if (!matchesFilters(row, filters, evalLabel, dimension)) continue
-      if (!matchesSearch(row, searchTerm, evalLabel)) continue
+      if (!matchesSearch(row, searchTerm, evalLabel, includeReasoningInSearch)) continue
 
       // Tally only the current dimension so each group's counts stay independent.
       if (dimension === "tests") {

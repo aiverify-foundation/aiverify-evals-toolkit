@@ -351,6 +351,8 @@ export interface BenchmarkRunTestPrompt {
   error_message?: string | null;
   /** Latest per-prompt error source: "connector" or "metric". */
   error_source?: string | null;
+  /** Latest metric (judge) reasoning from benchmark_run_test_prompt_metric_reasoning. */
+  reasoning?: string | null;
 }
 
 /** Per-test confidence half-width on GET .../results (same scale as `score`). */

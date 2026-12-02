@@ -9,6 +9,9 @@ from typing import Optional
 from adapters.driven.repository.sqlalchemy.benchmark_run_test_error_adapter import (
     SqlAlchemyBenchmarkRunTestErrorRepository,
 )
+from adapters.driven.repository.sqlalchemy.benchmark_run_test_prompt_metric_reasoning_adapter import (
+    SqlAlchemyBenchmarkRunTestPromptMetricReasoningRepository,
+)
 from adapters.driven.repository.sqlalchemy.benchmark_run_test_status_adapter import (
     SqlAlchemyBenchmarkRunTestStatusRepository,
 )
@@ -36,6 +39,11 @@ from domain.entities.benchmark_run_test_error_entity import (
 from domain.entities.benchmark_run_test_prompt_entity import (
     BenchmarkRunTestPromptEntity,
 )
+from domain.entities.benchmark_run_test_prompt_metric_reasoning_entity import (
+    BenchmarkRunTestPromptMetricReasoningEntity,
+)
+from domain.services.enums.feature_flag_names import FeatureFlagNames
+from domain.services.feature_flags import FeatureFlags
 
 # Two-sided tail mass for per-test margin_of_error on GET .../results (95% interval).
 RUN_RESULTS_SCORE_CONFIDENCE_ALPHA = 0.05
@@ -57,6 +65,7 @@ class BenchmarkRunResultsQueryService:
             self._run_test_enrichment_maps(run_id)
         )
         errors_by_prompt_id = self._latest_errors_by_prompt_id(entities)
+        reasoning_by_prompt_id = self._latest_reasoning_by_prompt_id(entities)
         return [
             BenchmarkRunTestPromptResponseDTO.model_validate(
                 self._prompt_dto_payload(
@@ -65,6 +74,7 @@ class BenchmarkRunResultsQueryService:
                     run_test_to_test_id,
                     run_test_to_metric_name,
                     errors_by_prompt_id,
+                    reasoning_by_prompt_id,
                 )
             )
             for e in entities
@@ -155,6 +165,7 @@ class BenchmarkRunResultsQueryService:
             self._run_test_enrichment_maps(run_id)
         )
         errors_by_prompt_id = self._latest_errors_by_prompt_id([entity])
+        reasoning_by_prompt_id = self._latest_reasoning_by_prompt_id([entity])
         return BenchmarkRunTestPromptResponseDTO.model_validate(
             self._prompt_dto_payload(
                 entity,
@@ -162,6 +173,7 @@ class BenchmarkRunResultsQueryService:
                 run_test_to_test_id,
                 run_test_to_metric_name,
                 errors_by_prompt_id,
+                reasoning_by_prompt_id,
             )
         )
 
@@ -176,12 +188,27 @@ class BenchmarkRunResultsQueryService:
         return error_repo.get_latest_by_prompt_ids(prompt_ids)
 
     @staticmethod
+    def _latest_reasoning_by_prompt_id(
+        entities: list[BenchmarkRunTestPromptEntity],
+    ) -> dict[int, BenchmarkRunTestPromptMetricReasoningEntity]:
+        if not FeatureFlags().is_enabled(FeatureFlagNames.AIVET_NOV2026_MOON827):
+            return {}
+        prompt_ids = [e.id for e in entities if e.id is not None]
+        if not prompt_ids:
+            return {}
+        reasoning_repo = SqlAlchemyBenchmarkRunTestPromptMetricReasoningRepository()
+        return reasoning_repo.get_latest_metric_reasoning_for_prompts(prompt_ids)
+
+    @staticmethod
     def _prompt_dto_payload(
         entity: BenchmarkRunTestPromptEntity,
         run_test_to_name: dict[int, str],
         run_test_to_test_id: dict[int, int],
         run_test_to_metric_name: dict[int, str],
         errors_by_prompt_id: dict[int, BenchmarkRunTestErrorEntity],
+        reasoning_by_prompt_id: Optional[
+            dict[int, BenchmarkRunTestPromptMetricReasoningEntity]
+        ] = None,
     ) -> dict:
         metric_name = run_test_to_metric_name.get(entity.run_test_id, "") or None
         payload = {
@@ -195,6 +222,10 @@ class BenchmarkRunResultsQueryService:
             if error is not None:
                 payload["error_message"] = error.error_message
                 payload["error_source"] = error.error_source
+        if entity.id is not None and reasoning_by_prompt_id:
+            reasoning = reasoning_by_prompt_id.get(entity.id)
+            if reasoning is not None:
+                payload["reasoning"] = reasoning.reasoning
         return payload
 
     def _load_bundle_summaries(

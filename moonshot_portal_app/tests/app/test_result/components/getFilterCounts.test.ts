@@ -11,6 +11,7 @@ function row(
     prompt: "",
     target: "",
     response: "",
+    reasoning: "N/A",
     evaluation: "{'score': 1}",
     score: 1,
     yourVerdict: null,

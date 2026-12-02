@@ -98,6 +98,12 @@ export function promptToTableRow(
             ? p.error_message
             : (p.prediction_result ?? "—")
 
+    const trimmedReasoning = p.reasoning?.trim() ?? ""
+    const reasoning =
+        isPromptError || isPromptRunning || !trimmedReasoning
+            ? "N/A"
+            : trimmedReasoning
+
     let evaluation = p.evaluation_prediction_result ?? "—"
     if (isPromptRunning) evaluation = "running"
     else if (isPromptError) evaluation = "error"
@@ -110,6 +116,7 @@ export function promptToTableRow(
         prompt: promptText.length > 2000 ? `${promptText.slice(0, 2000)}…` : promptText,
         target: p.target || "—",
         response,
+        reasoning,
         evaluation,
         score,
         isPromptError,
