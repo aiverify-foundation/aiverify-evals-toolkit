@@ -636,6 +636,167 @@ def test_next_js_static_files_direct_access_blocked(mock_get_build_dir):
     assert "Direct access to static files is not allowed" in response.json()["detail"]
 
 
+def _patch_page_navigation_flag(enabled: bool):
+    """Patch FeatureFlags so only AIVET_DEC2026_MOON845 reports the given state."""
+    from domain.services.enums.feature_flag_names import FeatureFlagNames
+
+    flags_patch = patch("entrypoints.api.FeatureFlags")
+    mock_flags_class = flags_patch.start()
+    mock_flags_class.return_value.is_enabled.side_effect = (
+        lambda name: enabled and name == FeatureFlagNames.AIVET_DEC2026_MOON845
+    )
+    return flags_patch
+
+
+@pytest.fixture
+def page_navigation_flag_on():
+    """Enable AIVET_DEC2026_MOON845 (page refresh and URL navigation)."""
+    flags_patch = _patch_page_navigation_flag(True)
+    yield
+    flags_patch.stop()
+
+
+@pytest.fixture
+def page_navigation_flag_off():
+    """Disable AIVET_DEC2026_MOON845 (previous referer-only behaviour)."""
+    flags_patch = _patch_page_navigation_flag(False)
+    yield
+    flags_patch.stop()
+
+
+@pytest.fixture
+def exported_build_dir(tmp_path):
+    """Minimal stand-in for the Next.js static export (trailingSlash pages + assets + a data file)."""
+    (tmp_path / "index.html").write_text("<html>root page</html>")
+    (tmp_path / "benchmark").mkdir()
+    (tmp_path / "benchmark" / "index.html").write_text("<html>benchmark page</html>")
+    (tmp_path / "_next" / "static").mkdir(parents=True)
+    (tmp_path / "_next" / "static" / "app.js").write_text("console.log('app chunk')")
+    (tmp_path / "shared.yaml").write_text("secret: value")
+    return tmp_path
+
+
+NAVIGATION_HEADERS = {"sec-fetch-mode": "navigate", "sec-fetch-dest": "document"}
+
+
+def test_page_navigation_serves_exported_page(exported_build_dir, page_navigation_flag_on):
+    """A browser page load (typed URL or refresh) returns the exported page without a referer."""
+    with patch("entrypoints.api.get_build_directory", return_value=exported_build_dir):
+        response = client.get("/benchmark/", headers=NAVIGATION_HEADERS)
+    assert response.status_code == 200
+    assert "benchmark page" in response.text
+
+
+def test_page_navigation_without_trailing_slash_serves_page(exported_build_dir, page_navigation_flag_on):
+    """A route typed without the trailing slash still resolves to its index.html."""
+    with patch("entrypoints.api.get_build_directory", return_value=exported_build_dir):
+        response = client.get("/benchmark", headers=NAVIGATION_HEADERS)
+    assert response.status_code == 200
+    assert "benchmark page" in response.text
+
+
+def test_page_navigation_accept_header_fallback_serves_page(exported_build_dir, page_navigation_flag_on):
+    """Clients without Sec-Fetch headers are treated as page loads when they accept text/html."""
+    with patch("entrypoints.api.get_build_directory", return_value=exported_build_dir):
+        response = client.get(
+            "/benchmark/", headers={"accept": "text/html,application/xhtml+xml"}
+        )
+    assert response.status_code == 200
+    assert "benchmark page" in response.text
+
+
+def test_page_navigation_non_page_file_returns_404(exported_build_dir, page_navigation_flag_on):
+    """Typing a data file into the address bar must not expose its contents."""
+    with patch("entrypoints.api.get_build_directory", return_value=exported_build_dir):
+        response = client.get("/shared.yaml", headers=NAVIGATION_HEADERS)
+    assert response.status_code == 404
+    assert "secret" not in response.text
+
+
+def test_page_navigation_next_asset_returns_404(exported_build_dir, page_navigation_flag_on):
+    """Navigating to a JS chunk is not a page, so it returns 404 even though the file exists."""
+    with patch("entrypoints.api.get_build_directory", return_value=exported_build_dir):
+        response = client.get("/_next/static/app.js", headers=NAVIGATION_HEADERS)
+    assert response.status_code == 404
+    assert "app chunk" not in response.text
+
+
+def test_page_navigation_path_traversal_blocked(exported_build_dir, page_navigation_flag_on):
+    """Path traversal is rejected before any page lookup."""
+    with patch("entrypoints.api.get_build_directory", return_value=exported_build_dir):
+        response = client.get("/..%2Fshared.yaml", headers=NAVIGATION_HEADERS)
+    assert response.status_code == 403
+    assert "Access denied" in response.json()["detail"]
+
+
+def test_asset_without_referer_blocked_even_when_file_exists(exported_build_dir, page_navigation_flag_on):
+    """Assets are still blocked for direct access, even when the file exists."""
+    with patch("entrypoints.api.get_build_directory", return_value=exported_build_dir):
+        response = client.get("/_next/static/app.js")
+    assert response.status_code == 403
+    assert "Direct access to static files is not allowed" in response.json()["detail"]
+
+
+def test_asset_with_same_origin_referer_served(exported_build_dir, page_navigation_flag_on):
+    """Assets requested by the app (with a same-origin referer) are served."""
+    with patch("entrypoints.api.get_build_directory", return_value=exported_build_dir):
+        response = client.get(
+            "/_next/static/app.js", headers={"referer": "http://testserver/"}
+        )
+    assert response.status_code == 200
+    assert "app chunk" in response.text
+
+
+def test_non_navigation_document_request_without_referer_blocked(exported_build_dir, page_navigation_flag_on):
+    """A subresource request (e.g. an image) is not a page load, so it needs a referer."""
+    with patch("entrypoints.api.get_build_directory", return_value=exported_build_dir):
+        response = client.get(
+            "/benchmark/",
+            headers={"sec-fetch-mode": "no-cors", "sec-fetch-dest": "image"},
+        )
+    assert response.status_code == 403
+
+
+def test_flag_off_page_navigation_without_referer_blocked(
+    exported_build_dir, page_navigation_flag_off
+):
+    """With AIVET_DEC2026_MOON845 off, a page load without a referer is blocked as before."""
+    with patch("entrypoints.api.get_build_directory", return_value=exported_build_dir):
+        response = client.get("/benchmark/", headers=NAVIGATION_HEADERS)
+    assert response.status_code == 403
+    assert "Direct access to static files is not allowed" in response.json()["detail"]
+
+
+def test_flag_off_page_with_same_origin_referer_served(
+    exported_build_dir, page_navigation_flag_off
+):
+    """With the flag off, in-app requests that carry a same-origin referer still work."""
+    with patch("entrypoints.api.get_build_directory", return_value=exported_build_dir):
+        response = client.get("/benchmark/", headers={"referer": "http://testserver/"})
+    assert response.status_code == 200
+    assert "benchmark page" in response.text
+
+
+def test_flag_off_data_file_with_same_origin_referer_unchanged(
+    exported_build_dir, page_navigation_flag_off
+):
+    """With the flag off, the page allowlist is not applied (previous behaviour)."""
+    with patch("entrypoints.api.get_build_directory", return_value=exported_build_dir):
+        response = client.get("/shared.yaml", headers={"referer": "http://testserver/"})
+    assert response.status_code == 200
+
+
+def test_resolve_page_route_rejects_paths_outside_build_dir(exported_build_dir):
+    """resolve_page_route never returns a path outside the build directory."""
+    from entrypoints.api import resolve_page_route
+
+    assert resolve_page_route(exported_build_dir, "../shared.yaml") is None
+    assert resolve_page_route(exported_build_dir, "") == exported_build_dir / "index.html"
+    assert resolve_page_route(exported_build_dir, "benchmark/") == (
+        exported_build_dir / "benchmark" / "index.html"
+    )
+
+
 @patch("entrypoints.api.get_shared_config_seed_service")
 def test_seed_shared_config_if_changed_seeded(mock_get_seed_service):
     """POST /api/seed-shared-config-if-changed returns seeded=True when service runs."""

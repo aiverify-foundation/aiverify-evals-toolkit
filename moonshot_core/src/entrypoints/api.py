@@ -254,6 +254,41 @@ def is_valid_request(request: Request) -> bool:
     return True
 
 
+def is_page_navigation(request: Request) -> bool:
+    """
+    Return True when the request is a top-level browser page load (typed URL, refresh, or link).
+
+    Browsers send Sec-Fetch-* metadata that page scripts cannot set. Clients that do not
+    send it fall back to the Accept header.
+    """
+    sec_fetch_mode = request.headers.get("sec-fetch-mode")
+    sec_fetch_dest = request.headers.get("sec-fetch-dest")
+    if sec_fetch_mode is not None or sec_fetch_dest is not None:
+        return sec_fetch_mode == "navigate" and sec_fetch_dest == "document"
+    return "text/html" in request.headers.get("accept", "")
+
+
+def resolve_page_route(build_dir: Path, file_path: str) -> Path | None:
+    """
+    Map a URL path to an exported page (Next.js static export, trailingSlash enabled).
+
+    Only directories that contain an index.html are pages. Any other path, such as a
+    data file, a script, or a directory without index.html, returns None.
+    """
+    route = file_path.strip("/")
+    page_dir = build_dir / route if route else build_dir
+    page_file = page_dir / "index.html"
+
+    try:
+        page_file.resolve().relative_to(build_dir.resolve())
+    except ValueError:
+        return None
+
+    if page_file.is_file():
+        return page_file
+    return None
+
+
 @app.get("/")
 async def root():
     """Root endpoint that serves the main HTML file or returns a welcome message."""
@@ -1205,14 +1240,7 @@ async def seed_shared_config_if_changed() -> SeedSharedConfigResponseDTO:
 
 @app.api_route("/{file_path:path}", methods=["GET", "HEAD"])
 async def serve_static_files(file_path: str, request: Request):
-    """Serve static files from the build directory with access control."""
-    # Validate that the request is coming from the application, not direct access
-    if not is_valid_request(request):
-        logger.warning(f"Blocked direct access attempt to: {file_path}")
-        raise HTTPException(
-            status_code=403, detail="Direct access to static files is not allowed"
-        )
-
+    """Serve the exported portal. Page loads get exported pages only; assets need a same-origin referer."""
     # Security check: detect path traversal attempts in the raw URL path
     raw_path = request.url.path
     if ".." in raw_path or "//" in raw_path:
@@ -1220,6 +1248,26 @@ async def serve_static_files(file_path: str, request: Request):
         raise HTTPException(status_code=403, detail="Access denied")
 
     build_dir = get_build_directory()
+
+    # Page loads (typed URL, refresh, link): serve only exported route pages.
+    # Any other path returns 404, so the URL cannot be used to browse files.
+    # With the flag off, every request needs a same-origin referer (previous behaviour).
+    if FeatureFlags().is_enabled(
+        FeatureFlagNames.AIVET_DEC2026_MOON845
+    ) and is_page_navigation(request):
+        page_file = resolve_page_route(build_dir, file_path)
+        if page_file is None:
+            logger.warning(f"Page not found for navigation request: {file_path}")
+            raise HTTPException(status_code=404, detail="File not found")
+        logger.info(f"Serving page: {file_path}")
+        return FileResponse(str(page_file))
+
+    # Assets (Next.js chunks, RSC payloads, images) must come from the application itself
+    if not is_valid_request(request):
+        logger.warning(f"Blocked direct access attempt to: {file_path}")
+        raise HTTPException(
+            status_code=403, detail="Direct access to static files is not allowed"
+        )
 
     requested_file = build_dir / file_path
 
