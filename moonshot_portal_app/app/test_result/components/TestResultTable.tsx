@@ -88,8 +88,9 @@ export default function TestResultTable({
                 test: "w-[80px]",
                 prompt: "w-[140px]",
                 text: "w-[160px]",
+                response: "w-[200px]",
                 evaluation: "w-[90px]",
-                agreement: "w-[160px]",
+                agreement: "w-[90px]",
                 note: "w-[120px]",
                 gap: "",
           }
@@ -97,8 +98,9 @@ export default function TestResultTable({
               test: "w-[80px]",
               prompt: "w-[160px]",
               text: "w-[160px]",
+              response: "w-[160px]",
               evaluation: "w-[90px]",
-              agreement: "w-[160px]",
+              agreement: "w-[90px]",
               note: "w-[120px]",
               gap: "",
           }
@@ -528,7 +530,7 @@ export default function TestResultTable({
                             <TableHead className={`${colW.text} px-0 py-2 ${colW.gap}`}>
                                 <p className="font-medium text-[14px] leading-[14px] text-slate-500">Target</p>
                             </TableHead>
-                            <TableHead className={`${colW.text} px-0 py-2 ${colW.gap}`}>
+                            <TableHead className={`${colW.response} px-0 py-2 ${colW.gap}`}>
                                 <p className="font-medium text-[14px] leading-[14px] text-slate-500">Response</p>
                             </TableHead>
                             <TableHead className={`${colW.evaluation} px-0 py-2 ${colW.gap}`}>
@@ -550,7 +552,7 @@ export default function TestResultTable({
                                 </TableHead>
                             )}
                             <TableHead className={`${colW.agreement} px-0 py-2 ${colW.gap}`}>
-                                <p className="font-medium text-[14px] leading-[14px] text-slate-500">Your agreement<br />with evaluation</p>
+                                <p className="font-medium text-[14px] leading-[14px] text-slate-500">Agree w/<br />Eval?</p>
                             </TableHead>
                             <TableHead className={`${colW.note} px-0 py-2`}>
                                 <p className="font-medium text-[14px] leading-[14px] text-slate-500">Note</p>
@@ -586,7 +588,7 @@ export default function TestResultTable({
                                     </div>
                                 </TableCell>
                                 <TableCell className={`px-0 py-2 align-top ${colW.gap}`}>
-                                    <div className={`${colW.text} h-full max-h-[116px] overflow-y-auto`}>
+                                    <div className={`${colW.response} h-full max-h-[116px] overflow-y-auto`}>
                                         <p className="font-medium text-[14px] text-black leading-[20px] whitespace-pre-wrap break-words">
                                             {row.response}
                                         </p>
