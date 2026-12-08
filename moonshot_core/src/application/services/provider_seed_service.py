@@ -5,6 +5,7 @@ from application.ports.provider_repository import ProviderRepository
 from application.services.extension_provider_service import ExtensionProviderService
 from adapters.connector.aws_bedrock_adapter import AWSBedrockAdapter
 from adapters.connector.bedrock_mantle_web_search_adapter import BedrockMantleWebSearchAdapter
+from adapters.connector.google_ai_studio_adapter import GoogleAIStudioAdapter
 from adapters.connector.openai_adapter import OpenAIAdapter
 from adapters.connector.openrouter_adapter import OpenRouterAdapter
 from adapters.connector.together_adapter import TogetherAdapter
@@ -45,6 +46,8 @@ class ProviderSeedService:
             OpenRouterAdapter.provider_seed_definition(),
             AWSBedrockAdapter.provider_seed_definition(),
         ]
+        if FeatureFlags().is_enabled(FeatureFlagNames.AIVET_DEC2026_MOON818):
+            definitions.append(GoogleAIStudioAdapter.provider_seed_definition())
         if FeatureFlags().is_enabled(FeatureFlagNames.AIVET_OCT2026_MOON812):
             definitions.append(BedrockMantleWebSearchAdapter.provider_seed_definition())
         # Providers declared by benchmark extensions (providers.json). Empty when the

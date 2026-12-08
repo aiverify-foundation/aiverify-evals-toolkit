@@ -25,6 +25,7 @@ SYSTEM_NAME_TO_ADAPTER_MODULE: dict[str, str] = {
     "openai_adapter": "openai_adapter",
     "together_adapter": "together_adapter",
     "openrouter_adapter": "openrouter_adapter",
+    "google_ai_studio_adapter": "google_ai_studio_adapter",
     "aws_bedrock_adapter": "aws_bedrock_adapter",
     "bedrock_mantle_web_search": "bedrock_mantle_web_search_adapter",
 }
@@ -35,6 +36,7 @@ _ADAPTERS_THAT_RESOLVE_API_KEYS_INTERNALLY: frozenset[str] = frozenset(
         "openai_adapter",
         "together_adapter",
         "openrouter_adapter",
+        "google_ai_studio_adapter",
         "aws_bedrock_adapter",
         "bedrock_mantle_web_search_adapter",
     }

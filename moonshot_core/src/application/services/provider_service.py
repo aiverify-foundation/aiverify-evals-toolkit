@@ -8,6 +8,7 @@ from datetime import datetime
 
 from adapters.connector.aws_bedrock_adapter import AWSBedrockAdapter
 from adapters.connector.bedrock_mantle_web_search_adapter import BedrockMantleWebSearchAdapter
+from adapters.connector.google_ai_studio_adapter import GoogleAIStudioAdapter
 from adapters.connector.openai_adapter import OpenAIAdapter
 from adapters.connector.openrouter_adapter import OpenRouterAdapter
 from adapters.connector.together_adapter import TogetherAdapter
@@ -43,6 +44,7 @@ _ADAPTER_BY_SYSTEM_NAME: Dict[str, Type[ConnectorPort]] = {
     OpenAIAdapter.SYSTEM_NAME: OpenAIAdapter,
     TogetherAdapter.SYSTEM_NAME: TogetherAdapter,
     OpenRouterAdapter.SYSTEM_NAME: OpenRouterAdapter,
+    GoogleAIStudioAdapter.SYSTEM_NAME: GoogleAIStudioAdapter,
     AWSBedrockAdapter.SYSTEM_NAME: AWSBedrockAdapter,
     BedrockMantleWebSearchAdapter.SYSTEM_NAME: BedrockMantleWebSearchAdapter,
 }
@@ -50,6 +52,10 @@ _ADAPTER_BY_SYSTEM_NAME: Dict[str, Type[ConnectorPort]] = {
 
 def _is_bedrock_web_search_portal_provider_enabled() -> bool:
     return FeatureFlags().is_enabled(FeatureFlagNames.AIVET_OCT2026_MOON812)
+
+
+def _is_google_ai_studio_portal_provider_enabled() -> bool:
+    return FeatureFlags().is_enabled(FeatureFlagNames.AIVET_DEC2026_MOON818)
 
 
 def _is_portal_visible_provider_system_name(
@@ -60,12 +66,15 @@ def _is_portal_visible_provider_system_name(
     Hide providers from portal APIs that are not currently available.
 
     - Bedrock Web Search is hidden when AIVET_OCT2026_MOON812 is off.
+    - Google AI Studio is hidden when AIVET_DEC2026_MOON818 is off.
     - Extension providers (providers.json) are hidden when the extensions overlay is not
       active. ``hidden_extension_system_names`` is computed once per request by the caller
       (``ExtensionProviderService.hidden_system_names()``).
     """
     if system_name == BedrockMantleWebSearchAdapter.SYSTEM_NAME:
         return _is_bedrock_web_search_portal_provider_enabled()
+    if system_name == GoogleAIStudioAdapter.SYSTEM_NAME:
+        return _is_google_ai_studio_portal_provider_enabled()
     if hidden_extension_system_names and system_name in hidden_extension_system_names:
         return False
     return True

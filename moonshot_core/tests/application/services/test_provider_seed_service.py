@@ -6,6 +6,7 @@ import pytest
 from pathlib import Path
 
 from adapters.connector.aws_bedrock_adapter import AWSBedrockAdapter
+from adapters.connector.google_ai_studio_adapter import GoogleAIStudioAdapter
 from adapters.connector.openai_adapter import OpenAIAdapter
 from adapters.connector.openrouter_adapter import OpenRouterAdapter
 from adapters.connector.together_adapter import TogetherAdapter
@@ -70,12 +71,13 @@ def _insert_provider_raw(system_name: str, version: int) -> None:
         session.flush()
 
 
-def test_scenario_1_provider_does_not_exist(provider_seed_service):
+def test_scenario_1_provider_does_not_exist(provider_seed_service, monkeypatch):
     """
     Scenario 1: Provider does not exist in the database.
     When the service runs and no matching system_name is found,
     a new row is inserted for that provider.
     """
+    monkeypatch.setattr(FeatureFlags, "is_enabled", lambda self, name: False)
     provider_seed_service.seed_hardcoded_providers()
 
     # OpenAI
@@ -92,6 +94,10 @@ def test_scenario_1_provider_does_not_exist(provider_seed_service):
     providers = _get_providers_for_system_name(OpenRouterAdapter.SYSTEM_NAME)
     assert len(providers) == 1
     assert providers[0].version == OpenRouterAdapter.VERSION
+
+    # Google AI Studio (gated behind AIVET_DEC2026_MOON818, off by default)
+    providers = _get_providers_for_system_name(GoogleAIStudioAdapter.SYSTEM_NAME)
+    assert len(providers) == 0
 
     # AWS Bedrock
     providers = _get_providers_for_system_name(AWSBedrockAdapter.SYSTEM_NAME)
@@ -228,11 +234,12 @@ def test_built_in_providers_are_still_seeded_with_extension_provider(provider_se
     assert len(_get_providers_for_system_name(OpenAIAdapter.SYSTEM_NAME)) == 1
 
 
-def test_scenario_5_service_run_multiple_times(provider_seed_service):
+def test_scenario_5_service_run_multiple_times(provider_seed_service, monkeypatch):
     """
     Scenario 5: Service is run multiple times with no changes to hardcoded data.
     No duplicate rows are created and no errors are thrown.
     """
+    monkeypatch.setattr(FeatureFlags, "is_enabled", lambda self, name: False)
     provider_seed_service.seed_hardcoded_providers()
     provider_seed_service.seed_hardcoded_providers()
 
@@ -250,6 +257,10 @@ def test_scenario_5_service_run_multiple_times(provider_seed_service):
     providers = _get_providers_for_system_name(OpenRouterAdapter.SYSTEM_NAME)
     assert len(providers) == 1
     assert providers[0].version == OpenRouterAdapter.VERSION
+
+    # Google AI Studio (gated behind AIVET_DEC2026_MOON818, off by default)
+    providers = _get_providers_for_system_name(GoogleAIStudioAdapter.SYSTEM_NAME)
+    assert len(providers) == 0
 
     # AWS Bedrock
     providers = _get_providers_for_system_name(AWSBedrockAdapter.SYSTEM_NAME)

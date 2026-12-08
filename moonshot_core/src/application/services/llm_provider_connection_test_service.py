@@ -6,6 +6,7 @@ from typing import Dict
 
 from adapters.connector.aws_bedrock_adapter import AWSBedrockAdapter
 from adapters.connector.bedrock_mantle_web_search_adapter import BedrockMantleWebSearchAdapter
+from adapters.connector.google_ai_studio_adapter import GoogleAIStudioAdapter
 from adapters.driven.repository.sqlalchemy.llm_provider_models import \
     LLMProviderModel
 from adapters.driven.repository.sqlalchemy.session_manager import \
@@ -132,6 +133,13 @@ class LlmProviderConnectionTestService:
             FeatureFlagNames.AIVET_OCT2026_MOON812
         ):
             raise ValueError(BEDROCK_WEB_SEARCH_PROVIDER_UNAVAILABLE)
+
+        if system_name == GoogleAIStudioAdapter.SYSTEM_NAME and not FeatureFlags().is_enabled(
+            FeatureFlagNames.AIVET_DEC2026_MOON818
+        ):
+            raise ValueError(
+                "Google AI Studio provider is unavailable (feature flag AIVET_DEC2026_MOON818 is off)."
+            )
 
         if is_bedrock:
             # Optional: portal Token maps to aws_secret_access_key in the adapter.

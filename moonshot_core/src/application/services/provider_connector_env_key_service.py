@@ -25,6 +25,7 @@ ADAPTER_MODULE_TO_ENV: dict[str, str] = {
     "openai_adapter": "OPENAI_API_KEY",
     "together_adapter": "TOGETHER_API_KEY",
     "openrouter_adapter": "OPENROUTER_API_KEY",
+    "google_ai_studio_adapter": "GOOGLE_API_KEY",
 }
 
 
@@ -32,7 +33,7 @@ class ProviderConnectorEnvKeyService:
     """
     When running benchmarks against a DB-resolved connector, adapters that only read ``os.environ``
     need the API key injected. ``OpenAIAdapter``, ``TogetherAdapter``, ``OpenRouterAdapter``,
-    and ``AWSBedrockAdapter`` resolve keys via ``llm_provider.system_name`` (see
+    ``GoogleAIStudioAdapter``, and ``AWSBedrockAdapter`` resolve keys via ``llm_provider.system_name`` (see
     ``ConnectorPort.require_system_name_and_version``); other adapters rely on env populated by
     ``ensure_provider_api_key_in_environment``.
 

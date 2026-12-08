@@ -58,6 +58,7 @@ def _builtin_system_names() -> set[str]:
     from adapters.connector.bedrock_mantle_web_search_adapter import (
         BedrockMantleWebSearchAdapter,
     )
+    from adapters.connector.google_ai_studio_adapter import GoogleAIStudioAdapter
     from adapters.connector.openai_adapter import OpenAIAdapter
     from adapters.connector.openrouter_adapter import OpenRouterAdapter
     from adapters.connector.together_adapter import TogetherAdapter
@@ -72,6 +73,7 @@ def _builtin_system_names() -> set[str]:
             OpenAIAdapter,
             TogetherAdapter,
             OpenRouterAdapter,
+            GoogleAIStudioAdapter,
             AWSBedrockAdapter,
             BedrockMantleWebSearchAdapter,
         )
