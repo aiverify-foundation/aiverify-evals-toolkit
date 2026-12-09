@@ -43,6 +43,9 @@ class BenchmarkTestDTO(BaseModel):
     # Evaluator model from moonshot_config metrics (connector_configurations.model).
     metric_grader_model_name: Optional[str] = None
 
+    # Evaluator prompt template from MetricPort.get_evaluator_prompt() when applicable.
+    metric_evaluator_prompt: Optional[str] = None
+
     #: benchmark_test.id when loaded from the database (for start-benchmark-run subset selection).
     benchmark_test_id: Optional[int] = None
 

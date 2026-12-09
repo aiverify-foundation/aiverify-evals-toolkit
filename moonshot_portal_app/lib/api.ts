@@ -37,6 +37,8 @@ export interface BundleTest {
   metric_provider_system_name?: string | null;
   /** Evaluator model from moonshot_config metrics (connector_configurations.model). */
   metric_grader_model_name?: string | null;
+  /** Evaluator prompt template from MetricPort.get_evaluator_prompt() when applicable. */
+  metric_evaluator_prompt?: string | null;
   dataset: {
     id: string;
     name: string;

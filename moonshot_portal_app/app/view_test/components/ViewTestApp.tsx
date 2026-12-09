@@ -7,6 +7,13 @@ import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { Button } from '@/components/ui/button';
 import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
+import { Info } from 'lucide-react';
+import {
   Table,
   TableBody,
   TableCell,
@@ -15,6 +22,8 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { fetchBundles, type BundleTest, type TestDetailRow } from '@/lib/api';
+import { FeatureFlagNames } from '@/lib/featureFlags';
+import { useFeatureFlags } from '@/hooks/useFeatureFlags';
 import { resolveModelNameLabel } from '@/lib/aajProviderResolution';
 import { findTestInBundles } from '../resolveTestFromBundles';
 
@@ -62,6 +71,9 @@ export default function ViewTestApp() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [test, setTest] = useState<BundleTest | null>(null);
+  const [evaluatorPromptOpen, setEvaluatorPromptOpen] = useState(false);
+  const { isEnabled } = useFeatureFlags();
+  const showSystemPrompt = isEnabled(FeatureFlagNames.AIVET_DEC2026_MOON687);
 
   const loadTest = useCallback(async () => {
     if (!testParam || !datasetParam) {
@@ -92,6 +104,9 @@ export default function ViewTestApp() {
   const details = test?.details ?? null;
   const hasDetails = Array.isArray(details) && details.length > 0;
   const modelName = resolveModelNameLabel(test);
+  const evaluatorPrompt = test?.metric_evaluator_prompt?.trim()
+    ? test.metric_evaluator_prompt
+    : null;
 
   if (!testParam || !datasetParam) {
     return (
@@ -181,7 +196,7 @@ export default function ViewTestApp() {
       <div className="flex gap-4 w-full mt-8">
         <Badge
           variant="outline"
-          className="h-[70px] w-1/2 flex flex-col items-start justify-start px-3 py-2 gap-3"
+          className="min-h-[70px] w-1/2 flex flex-col items-start justify-start px-3 py-2 gap-3"
           data-testid="view-test-dataset-info"
         >
           <div className="text-left text-sm text-slate-500 font-medium">
@@ -199,23 +214,81 @@ export default function ViewTestApp() {
         </Badge>
         <Badge
           variant="outline"
-          className="h-[70px] w-1/2 flex flex-col items-start justify-start px-3 py-2 gap-3"
+          className="min-h-[70px] w-1/2 flex flex-col items-start justify-start px-3 py-2 gap-3"
           data-testid="view-test-evaluator-info"
         >
           <div className="text-left text-sm text-slate-500 font-medium">
             Evaluator Information
           </div>
-          <div className="text-left flex items-center gap-2 flex-wrap">
-            <span className="text-left text-sm text-slate-500">LLM-as-judge Model </span>
-            <span
-              className="text-left text-sm text-slate-700"
-              data-testid="view-test-grader-model"
-            >
-              {modelName}
-            </span>
+          <div className="text-left flex items-center gap-3 flex-wrap">
+            <div className="flex items-center gap-2">
+              <span className="text-left text-sm text-slate-500">LLM-as-judge Model </span>
+              <span
+                className="text-left text-sm text-slate-700"
+                data-testid="view-test-grader-model"
+              >
+                {modelName}
+              </span>
+            </div>
+            {showSystemPrompt ? (
+              <>
+                <Separator orientation="vertical" className="h-4" />
+                <div className="flex items-center gap-2">
+                  <span
+                    className="text-left text-sm text-slate-500"
+                    data-testid="view-test-system-prompt-label"
+                  >
+                    System Prompt
+                  </span>
+                  {evaluatorPrompt ? (
+                    <button
+                      type="button"
+                      onClick={() => setEvaluatorPromptOpen(true)}
+                      aria-label="View evaluator prompt"
+                      className="inline-flex items-center text-slate-500 hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 rounded-sm cursor-pointer"
+                      data-testid="view-test-system-prompt-btn"
+                    >
+                      <Info className="h-4 w-4" />
+                    </button>
+                  ) : (
+                    <span
+                      className="text-left text-sm text-slate-700"
+                      data-testid="view-test-system-prompt-na"
+                    >
+                      N/A
+                    </span>
+                  )}
+                </div>
+              </>
+            ) : null}
           </div>
         </Badge>
       </div>
+
+      {showSystemPrompt ? (
+        <Sheet open={evaluatorPromptOpen} onOpenChange={setEvaluatorPromptOpen}>
+          <SheetContent
+            side="right"
+            aria-describedby={undefined}
+            className="w-full sm:max-w-xl flex flex-col"
+            data-testid="evaluator-prompt-sheet"
+          >
+            <SheetHeader>
+              <SheetTitle data-testid="evaluator-prompt-sheet-title">
+                Evaluator Prompt
+              </SheetTitle>
+            </SheetHeader>
+            <div className="mt-4 flex-1 overflow-y-auto px-4 pb-6">
+              <pre
+                className="whitespace-pre-wrap break-words font-mono text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-md p-4"
+                data-testid="evaluator-prompt-sheet-content"
+              >
+                {evaluatorPrompt}
+              </pre>
+            </div>
+          </SheetContent>
+        </Sheet>
+      ) : null}
 
       <div className="flex items-center justify-between w-full mt-4">
         <h2 className="text-lg font-bold" data-testid="how-it-works-heading">

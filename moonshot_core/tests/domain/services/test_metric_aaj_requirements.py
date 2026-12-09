@@ -12,6 +12,7 @@ from domain.services.metric_aaj_requirements import (
     SG_FACT_CHECK_METRIC,
     SG_UC_CLASSIFIER_METRIC,
     metric_aaj_fields,
+    metric_evaluator_prompt,
     metric_grader_model_name,
 )
 
@@ -195,3 +196,21 @@ def test_metric_grader_model_name_empty_when_no_model():
 def test_metric_grader_model_name_none_for_missing_metric():
     assert metric_grader_model_name(None) is None
     assert metric_grader_model_name({}) is None
+
+
+def test_metric_evaluator_prompt_returns_prompt_for_llmaaj_metric():
+    prompt = metric_evaluator_prompt({"name": CYBERSEC_REFUSAL_METRIC})
+    assert isinstance(prompt, str)
+    assert len(prompt) > 0
+    assert "{{prompt}}" in prompt
+    assert "{{response}}" in prompt
+
+
+def test_metric_evaluator_prompt_returns_none_for_non_llmaaj_metric():
+    assert metric_evaluator_prompt({"name": "exact_str_match_adapter"}) is None
+
+
+def test_metric_evaluator_prompt_returns_none_for_missing_or_unknown_metric():
+    assert metric_evaluator_prompt(None) is None
+    assert metric_evaluator_prompt({}) is None
+    assert metric_evaluator_prompt({"name": "nonexistent_metric_xyz"}) is None

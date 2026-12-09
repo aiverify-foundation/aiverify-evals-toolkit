@@ -5,6 +5,7 @@ from domain.entities.test_config_entity import TestConfigEntity
 from domain.services.dataset_examples_converter import prompts_to_examples
 from domain.services.metric_aaj_requirements import (
     metric_aaj_fields,
+    metric_evaluator_prompt,
     metric_grader_model_name,
 )
 from domain.services.logger import configure_logger
@@ -136,6 +137,7 @@ class BenchmarkService:
         grader_model = metric_grader_model_name(
             benchmark_test_entity.metric, app_config=self._app_config
         )
+        evaluator_prompt = metric_evaluator_prompt(benchmark_test_entity.metric)
         details = None
         if benchmark_test_entity.dataset:
             ds = benchmark_test_entity.dataset
@@ -151,6 +153,7 @@ class BenchmarkService:
             requires_llm_aaj=requires_llm_aaj,
             metric_provider_system_name=metric_provider_system_name,
             metric_grader_model_name=grader_model,
+            metric_evaluator_prompt=evaluator_prompt,
             benchmark_test_id=benchmark_test_entity.benchmark_test_id,
             details=details,
         )

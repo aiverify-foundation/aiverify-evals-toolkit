@@ -107,3 +107,49 @@ def metric_grader_model_name(
         return None
     model = (config.connector_configurations.model or "").strip()
     return model if model else None
+
+
+def metric_evaluator_prompt(metric: dict[str, Any] | None) -> str | None:
+    """
+    Return the evaluator prompt template from ``MetricPort.get_evaluator_prompt()``.
+
+    Loads the metric adapter by ``metric["name"]`` via ``ModuleLoader`` and
+    returns ``None`` when the metric is missing, cannot be loaded, or does not
+    use an LLM-as-a-judge prompt.
+    """
+    if not metric:
+        return None
+    name = metric.get("name")
+    if not isinstance(name, str) or not name.strip():
+        return None
+    metric_name = name.strip()
+
+    from domain.ports.metric_port import MetricPort
+    from domain.services.enums.module_types import ModuleTypes
+    from domain.services.loader.module_loader import ModuleLoader
+
+    try:
+        adapter_instance, _ = ModuleLoader.load(metric_name, ModuleTypes.METRIC)
+    except Exception as exc:
+        logger.warning(
+            "Failed to load metric '%s' for evaluator prompt: %s",
+            metric_name,
+            exc,
+        )
+        return None
+
+    if not isinstance(adapter_instance, MetricPort):
+        return None
+
+    try:
+        prompt = adapter_instance.get_evaluator_prompt()
+    except Exception as exc:
+        logger.warning(
+            "Failed to build evaluator prompt for metric '%s': %s",
+            metric_name,
+            exc,
+        )
+        return None
+
+    return prompt if prompt else None
+

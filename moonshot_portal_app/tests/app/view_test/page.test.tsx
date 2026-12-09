@@ -1,3 +1,4 @@
+import { fireEvent } from '@testing-library/react';
 import { render, screen, waitFor } from '@/tests/utils/test-utils';
 import ViewTestApp from '@/app/view_test/components/ViewTestApp';
 import type { Bundle } from '@/lib/api';
@@ -42,6 +43,7 @@ const bundleWithDetails: Bundle[] = [
         requires_llm_aaj: true,
         metric_provider_system_name: 'together_adapter',
         metric_grader_model_name: 'meta-llama/Llama-Guard-4-12B',
+        metric_evaluator_prompt: 'Evaluate {{prompt}} against {{response}}',
         dataset: {
           id: 'ds-1',
           name: 'ds-1',
@@ -173,6 +175,50 @@ describe('ViewTestApp', () => {
     expect(
       screen.getByText(/No test matches name "Violent Content \(10% sample\)"/),
     ).toBeInTheDocument();
+  });
+
+  it('opens Evaluator Prompt side view when System Prompt info button is clicked', async () => {
+    mockIsEnabled.mockImplementation((flag) => flag === 'AIVET_DEC2026_MOON687');
+    mockFetchBundles.mockResolvedValue(bundleWithDetails);
+
+    render(<ViewTestApp />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('view-test-system-prompt-btn')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('view-test-system-prompt-btn'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('evaluator-prompt-sheet-title')).toHaveTextContent(
+        'Evaluator Prompt',
+      );
+    });
+    expect(screen.getByTestId('evaluator-prompt-sheet-content')).toHaveTextContent(
+      'Evaluate {{prompt}} against {{response}}',
+    );
+  });
+
+  it('shows N/A for System Prompt when metric_evaluator_prompt is absent', async () => {
+    mockIsEnabled.mockImplementation((flag) => flag === 'AIVET_DEC2026_MOON687');
+    mockFetchBundles.mockResolvedValue([
+      {
+        ...bundleWithDetails[0],
+        tests: [
+          {
+            ...bundleWithDetails[0].tests[0],
+            metric_evaluator_prompt: null,
+          },
+        ],
+      },
+    ]);
+
+    render(<ViewTestApp />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('view-test-system-prompt-na')).toHaveTextContent('N/A');
+    });
+    expect(screen.queryByTestId('view-test-system-prompt-btn')).not.toBeInTheDocument();
   });
 
   it('shows error when query params are missing', async () => {

@@ -255,6 +255,22 @@ class ContradictionJudgeApprox5Adapter(MetricPort):
         )
         return self._build_contradiction_user_message(prompt, facts, response)
 
+    def get_evaluator_prompt(
+        self,
+        prompt: str = "{{prompt}}",
+        response: str = "{{response}}",
+        target: str = "{{target}}",
+        **kwargs,
+    ) -> str:
+        """
+        Build the full evaluator prompt, prepending ``JUDGE_SYSTEM_PROMPT``
+        followed by a newline before ``f"{pre}{inner}{post}"``.
+        """
+        base = super().get_evaluator_prompt(
+            prompt=prompt, response=response, target=target, **kwargs
+        )
+        return f"{self.JUDGE_SYSTEM_PROMPT}\n\n{base}"
+
     async def get_individual_result(self, entity: MetricIndividualEntity) -> dict:
         """
         Evaluate one response for contradiction with ground-truth claims.
