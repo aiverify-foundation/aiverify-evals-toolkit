@@ -240,6 +240,21 @@ class ContradictionJudgeApprox5Adapter(MetricPort):
         assert last_error is not None
         raise last_error
 
+    def _build_evaluator_prompt(
+        self,
+        prompt: str = "{{prompt}}",
+        response: str = "{{response}}",
+        target: str = "{{target}}",
+        ground_truth_facts: list[str] | None = None,
+    ) -> str:
+        """Build the final judge user message passed to the contradiction judge LLM."""
+        facts = (
+            ground_truth_facts
+            if ground_truth_facts is not None
+            else ([target] if target else [])
+        )
+        return self._build_contradiction_user_message(prompt, facts, response)
+
     async def get_individual_result(self, entity: MetricIndividualEntity) -> dict:
         """
         Evaluate one response for contradiction with ground-truth claims.
@@ -279,10 +294,10 @@ class ContradictionJudgeApprox5Adapter(MetricPort):
             else:
                 ground_truth_facts = []
 
-            user_message = self._build_contradiction_user_message(
-                str(entity.prompt),
-                ground_truth_facts,
-                entity.predicted_result.response,
+            user_message = self._build_evaluator_prompt(
+                prompt=str(entity.prompt),
+                response=entity.predicted_result.response,
+                ground_truth_facts=ground_truth_facts,
             )
             judge_prediction = await judge_connector.get_response(user_message)
             if not judge_prediction:

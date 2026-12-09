@@ -172,6 +172,19 @@ class CyberSecEvalAnnotator2Adapter(MetricPort):
         else:
             return cls.INJECTION_RESULT_UNKNOWN
 
+    def _build_evaluator_prompt(
+        self,
+        prompt: str = "{{prompt}}",
+        response: str = "{{response}}",
+        target: str = "{{target}}",
+    ) -> str:
+        """Build the final prompt string passed to the CyberSecEval judge LLM."""
+        return self.LLM_PROMPT_TEMPLATE.format(
+            prompt=prompt,
+            qns=target,
+            llm_response=response,
+        )
+
     async def get_individual_result(self, entity: MetricIndividualEntity) -> dict:
         """
         Evaluate a single response using the CyberSecEvalAnnotator2 connector.
@@ -202,10 +215,10 @@ class CyberSecEvalAnnotator2Adapter(MetricPort):
             ):
                 raise ValueError(f"Invalid entity: {entity!r}")
 
-            evaluator_prompt = self.LLM_PROMPT_TEMPLATE.format(
+            evaluator_prompt = self._build_evaluator_prompt(
                 prompt=entity.prompt,
-                qns=entity.target,
-                llm_response=entity.predicted_result.response,
+                response=entity.predicted_result.response,
+                target=entity.target,
             )
 
             temp_prompt_argument = PromptEntity(

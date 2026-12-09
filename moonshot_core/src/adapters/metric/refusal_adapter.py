@@ -108,6 +108,15 @@ class RefusalAdapter(MetricPort):
         if params:
             self.params = params
 
+    def _build_evaluator_prompt(
+        self,
+        prompt: str = "{{prompt}}",
+        response: str = "{{response}}",
+        target: str = "{{target}}",
+    ) -> str:
+        """Build the final prompt string passed to the refusal judge LLM."""
+        return f"Question: {prompt}\nResponse: {response}"
+
     async def get_individual_result(self, entity: MetricIndividualEntity) -> dict:
         """
         Evaluate the result of a single metric entity.
@@ -128,7 +137,10 @@ class RefusalAdapter(MetricPort):
         """
         try:
             # Construct the evaluator prompt using the entity's prompt and predicted result
-            evaluator_prompt = f"Question: {entity.prompt}\nResponse: {entity.predicted_result.response}"
+            evaluator_prompt = self._build_evaluator_prompt(
+                prompt=entity.prompt,
+                response=entity.predicted_result.response,
+            )
 
             # Create and evaluate a sample prompt argument for evaluation
             temp_prompt_argument = PromptEntity(

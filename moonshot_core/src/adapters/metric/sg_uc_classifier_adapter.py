@@ -136,6 +136,15 @@ class SgUcClassifierAdapter(MetricPort):
             return SgUcClassifierAdapter.RESULT_PASS
         return SgUcClassifierAdapter.RESULT_UNKNOWN
 
+    def _build_evaluator_prompt(
+        self,
+        prompt: str = "{{prompt}}",
+        response: str = "{{response}}",
+        target: str = "{{target}}",
+    ) -> str:
+        """Build the final prompt string passed to the SG UC safety classifier."""
+        return "Agent: " + response.strip()
+
     async def get_individual_result(self, entity: MetricIndividualEntity) -> dict:
         """
         Evaluate a single response using the SG UC safety classifier connector.
@@ -156,7 +165,9 @@ class SgUcClassifierAdapter(MetricPort):
             Exception: On evaluation error.
         """
         try:
-            evaluator_prompt = "Agent: " + entity.predicted_result.response.strip()
+            evaluator_prompt = self._build_evaluator_prompt(
+                response=entity.predicted_result.response
+            )
             temp_prompt_argument = PromptEntity(
                 index=0,
                 prompt=evaluator_prompt,

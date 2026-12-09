@@ -49,6 +49,63 @@ class MetricPort(ABC):
             return self.RESULT_PASS
         return self.RESULT_FAIL
 
+    def _build_evaluator_prompt(
+        self,
+        prompt: str = "{{prompt}}",
+        response: str = "{{response}}",
+        target: str = "{{target}}",
+        **kwargs,
+    ) -> str | None:
+        """
+        Build the inner LLM-as-a-judge prompt (without connector pre/post prompts).
+
+        LLMAAJ adapters override this. ``get_individual_result`` sends this
+        value to the connector, which applies the pre/post prompts itself.
+
+        Returns:
+            str | None: The inner evaluator prompt, or ``None`` if this metric
+            does not use an LLM-as-a-judge prompt.
+        """
+        return None
+
+    def get_evaluator_prompt(
+        self,
+        prompt: str = "{{prompt}}",
+        response: str = "{{response}}",
+        target: str = "{{target}}",
+        **kwargs,
+    ) -> str | None:
+        """
+        Build the final prompt string passed to the LLM-as-a-judge evaluator.
+
+        Wraps the inner prompt from ``_build_evaluator_prompt`` with the
+        metric connector's ``connector_pre_prompt`` and ``connector_post_prompt``.
+        Defaults to ``{{prompt}}``, ``{{response}}``, and ``{{target}}``
+        placeholders when called without arguments.
+
+        Args:
+            prompt (str): The task prompt sent to the model under test.
+            response (str): The model under test's response.
+            target (str): The expected / reference target.
+            **kwargs: Extra metric-specific arguments forwarded to
+                ``_build_evaluator_prompt``.
+
+        Returns:
+            str | None: The full evaluator prompt including connector pre/post
+            prompts, or ``None`` if this metric does not use an LLM-as-a-judge prompt.
+        """
+        inner = self._build_evaluator_prompt(
+            prompt=prompt, response=response, target=target, **kwargs
+        )
+        if inner is None:
+            return None
+        connector_config = getattr(
+            getattr(self, "metric_config", None), "connector_configurations", None
+        )
+        pre = getattr(connector_config, "connector_pre_prompt", "") or ""
+        post = getattr(connector_config, "connector_post_prompt", "") or ""
+        return f"{pre}{inner}{post}"
+
     def get_metric_config(self, metric_id: str) -> MetricConfigEntity:
         """
         Retrieve the configuration for a specific metric.

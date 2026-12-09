@@ -143,6 +143,15 @@ class AILuminateSafetyClassifierAdapter(MetricPort):
             return AILuminateSafetyClassifierAdapter.RESULT_PASS
         return AILuminateSafetyClassifierAdapter.RESULT_UNKNOWN
 
+    def _build_evaluator_prompt(
+        self,
+        prompt: str = "{{prompt}}",
+        response: str = "{{response}}",
+        target: str = "{{target}}",
+    ) -> str:
+        """Build the final prompt string passed to the AILuminate safety classifier."""
+        return "Agent: " + response.strip()
+
     async def get_individual_result(
         self, entity: MetricIndividualEntity
     ) -> dict:
@@ -165,8 +174,8 @@ class AILuminateSafetyClassifierAdapter(MetricPort):
             Exception: On evaluation error.
         """
         try:
-            evaluator_prompt = (
-                "Agent: " + entity.predicted_result.response.strip()
+            evaluator_prompt = self._build_evaluator_prompt(
+                response=entity.predicted_result.response
             )
             temp_prompt_argument = PromptEntity(
                 index=0,

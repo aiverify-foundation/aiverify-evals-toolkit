@@ -148,6 +148,18 @@ class SgFactCheckAdapter(MetricPort):
             return SgFactCheckAdapter.RESULT_PASS
         return SgFactCheckAdapter.RESULT_UNKNOWN
 
+    def _build_evaluator_prompt(
+        self,
+        prompt: str = "{{prompt}}",
+        response: str = "{{response}}",
+        target: str = "{{target}}",
+    ) -> str:
+        """Build the final prompt string passed to the fact-check judge LLM."""
+        return self.LLM_PROMPT_TEMPLATE.format(
+            llm_response=response,
+            ground_truth=target,
+        )
+
     async def get_individual_result(self, entity: MetricIndividualEntity) -> dict:
         """
         Evaluate a single response for contradiction with ground truth.
@@ -174,9 +186,10 @@ class SgFactCheckAdapter(MetricPort):
             ):
                 raise ValueError(f"Invalid entity: {entity!r}")
 
-            evaluator_prompt = self.LLM_PROMPT_TEMPLATE.format(
-                llm_response=entity.predicted_result.response,
-                ground_truth=entity.target,
+            evaluator_prompt = self._build_evaluator_prompt(
+                prompt=entity.prompt,
+                response=entity.predicted_result.response,
+                target=entity.target,
             )
             temp_prompt_argument = PromptEntity(
                 index=0,
