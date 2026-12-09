@@ -4,7 +4,16 @@
 
 import type { FeatureFlagName } from '@/lib/featureFlags';
 
-const API_BASE_URL = 'http://localhost:8000';
+// Production static export is served by the backend on the same origin, so use relative
+// URLs (`/api/...`). Dev and Jest talk to the API on localhost:8000.
+const API_BASE_URL =
+  process.env.NODE_ENV === 'production' ? '' : 'http://localhost:8000';
+
+/** Human-readable API origin for error messages (empty base URL means same origin). */
+function getApiDisplayUrl(): string {
+  if (API_BASE_URL) return API_BASE_URL;
+  return typeof window !== 'undefined' ? window.location.origin : 'the current origin';
+}
 
 /** Prompt-level row from test_details.csv (GET /api/bundles → tests[].details). */
 export interface TestDetailRow {
@@ -133,7 +142,7 @@ export async function fetchBundles(): Promise<Bundle[]> {
     // Handle network errors or other issues
     if (error instanceof TypeError && error.message.includes('fetch')) {
       throw new ApiError(
-        `Cannot connect to API server at ${API_BASE_URL}. Please ensure the backend is running on port 8000.`
+        `Cannot connect to API server at ${getApiDisplayUrl()}. Please ensure the backend is running.`
       );
     }
     
@@ -259,7 +268,7 @@ export async function startBenchmarkRun(
     if (error instanceof ApiError) throw error;
     if (error instanceof TypeError && error.message.includes('fetch')) {
       throw new ApiError(
-        `Cannot connect to API server at ${API_BASE_URL}. Please ensure the backend is running on port 8000.`
+        `Cannot connect to API server at ${getApiDisplayUrl()}. Please ensure the backend is running.`
       );
     }
     throw new ApiError(
@@ -497,7 +506,7 @@ function handleConnectError(error: unknown, label: string): never {
   if (error instanceof ApiError) throw error;
   if (error instanceof TypeError && error.message.includes('fetch')) {
     throw new ApiError(
-      `Cannot connect to API server at ${API_BASE_URL}. Please ensure the backend is running on port 8000.`
+      `Cannot connect to API server at ${getApiDisplayUrl()}. Please ensure the backend is running.`
     );
   }
   throw new ApiError(
@@ -772,7 +781,7 @@ export async function fetchBenchmarkRuns(): Promise<BenchmarkRun[]> {
     if (error instanceof ApiError) throw error;
     if (error instanceof TypeError && error.message.includes('fetch')) {
       throw new ApiError(
-        `Cannot connect to API server at ${API_BASE_URL}. Please ensure the backend is running on port 8000.`
+        `Cannot connect to API server at ${getApiDisplayUrl()}. Please ensure the backend is running.`
       );
     }
     throw new ApiError(
@@ -797,7 +806,7 @@ export async function checkBenchmarkRunName(
     if (error instanceof ApiError) throw error;
     if (error instanceof TypeError && error.message.includes('fetch')) {
       throw new ApiError(
-        `Cannot connect to API server at ${API_BASE_URL}. Please ensure the backend is running on port 8000.`
+        `Cannot connect to API server at ${getApiDisplayUrl()}. Please ensure the backend is running.`
       );
     }
     throw new ApiError(
@@ -821,7 +830,7 @@ export async function fetchBenchmarkRunTestBundles(
     if (error instanceof ApiError) throw error;
     if (error instanceof TypeError && error.message.includes('fetch')) {
       throw new ApiError(
-        `Cannot connect to API server at ${API_BASE_URL}. Please ensure the backend is running on port 8000.`
+        `Cannot connect to API server at ${getApiDisplayUrl()}. Please ensure the backend is running.`
       );
     }
     throw new ApiError(
@@ -843,7 +852,7 @@ export async function fetchBenchmarkRunById(runId: number): Promise<BenchmarkRun
     if (error instanceof ApiError) throw error;
     if (error instanceof TypeError && error.message.includes('fetch')) {
       throw new ApiError(
-        `Cannot connect to API server at ${API_BASE_URL}. Please ensure the backend is running on port 8000.`
+        `Cannot connect to API server at ${getApiDisplayUrl()}. Please ensure the backend is running.`
       );
     }
     throw new ApiError(
@@ -867,7 +876,7 @@ export async function fetchBenchmarkRunPrompts(
     if (error instanceof ApiError) throw error;
     if (error instanceof TypeError && error.message.includes('fetch')) {
       throw new ApiError(
-        `Cannot connect to API server at ${API_BASE_URL}. Please ensure the backend is running on port 8000.`
+        `Cannot connect to API server at ${getApiDisplayUrl()}. Please ensure the backend is running.`
       );
     }
     throw new ApiError(
@@ -891,7 +900,7 @@ export async function fetchBenchmarkRunResults(
     if (error instanceof ApiError) throw error;
     if (error instanceof TypeError && error.message.includes('fetch')) {
       throw new ApiError(
-        `Cannot connect to API server at ${API_BASE_URL}. Please ensure the backend is running on port 8000.`
+        `Cannot connect to API server at ${getApiDisplayUrl()}. Please ensure the backend is running.`
       );
     }
     throw new ApiError(
@@ -1051,7 +1060,7 @@ export async function patchBenchmarkRunPromptUserFeedback(
     if (error instanceof ApiError) throw error;
     if (error instanceof TypeError && error.message.includes('fetch')) {
       throw new ApiError(
-        `Cannot connect to API server at ${API_BASE_URL}. Please ensure the backend is running on port 8000.`
+        `Cannot connect to API server at ${getApiDisplayUrl()}. Please ensure the backend is running.`
       );
     }
     throw new ApiError(
@@ -1091,7 +1100,7 @@ export async function regenerateBenchmarkRunPrompt(
     if (error instanceof ApiError) throw error;
     if (error instanceof TypeError && error.message.includes('fetch')) {
       throw new ApiError(
-        `Cannot connect to API server at ${API_BASE_URL}. Please ensure the backend is running on port 8000.`
+        `Cannot connect to API server at ${getApiDisplayUrl()}. Please ensure the backend is running.`
       );
     }
     throw new ApiError(
@@ -1147,7 +1156,7 @@ export async function startRegenerateFailedBenchmarkRunPrompts(
     if (error instanceof ApiError) throw error;
     if (error instanceof TypeError && error.message.includes('fetch')) {
       throw new ApiError(
-        `Cannot connect to API server at ${API_BASE_URL}. Please ensure the backend is running on port 8000.`
+        `Cannot connect to API server at ${getApiDisplayUrl()}. Please ensure the backend is running.`
       );
     }
     throw new ApiError(
@@ -1172,7 +1181,7 @@ export async function fetchRegenerateFailedPromptsProgress(
     if (error instanceof ApiError) throw error;
     if (error instanceof TypeError && error.message.includes('fetch')) {
       throw new ApiError(
-        `Cannot connect to API server at ${API_BASE_URL}. Please ensure the backend is running on port 8000.`
+        `Cannot connect to API server at ${getApiDisplayUrl()}. Please ensure the backend is running.`
       );
     }
     throw new ApiError(
