@@ -155,6 +155,26 @@ describe('ViewTestApp', () => {
     });
   });
 
+  it('renders test with literal percent sign in name and handles not-found without URIError', async () => {
+    getUseSearchParamsMock().mockReturnValue({
+      get: (key: string) => {
+        if (key === 'test') return 'Violent Content (10% sample)';
+        if (key === 'dataset') return 'ds-1';
+        return null;
+      },
+    });
+    mockFetchBundles.mockResolvedValue(bundleWithDetails);
+
+    render(<ViewTestApp />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Test not found')).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText(/No test matches name "Violent Content \(10% sample\)"/),
+    ).toBeInTheDocument();
+  });
+
   it('shows error when query params are missing', async () => {
     getUseSearchParamsMock().mockReturnValue({
       get: () => null,

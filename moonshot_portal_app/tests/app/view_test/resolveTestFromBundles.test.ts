@@ -56,6 +56,28 @@ describe('findTestInBundles', () => {
     expect(found).toBeDefined();
   });
 
+  it('handles test names containing literal percent signs', () => {
+    const bundlesWithPercent: Bundle[] = [
+      {
+        ...sampleBundles[0],
+        tests: [
+          {
+            ...sampleBundles[0].tests[0],
+            name: 'Violent Content (10% sample)',
+          },
+        ],
+      },
+    ];
+
+    const found = findTestInBundles(
+      bundlesWithPercent,
+      'Violent Content (10% sample)',
+      'mlc-ailuminate-vcr',
+    );
+
+    expect(found?.name).toBe('Violent Content (10% sample)');
+  });
+
   it('returns undefined when no match', () => {
     expect(
       findTestInBundles(sampleBundles, 'Unknown Test', 'mlc-ailuminate-vcr'),

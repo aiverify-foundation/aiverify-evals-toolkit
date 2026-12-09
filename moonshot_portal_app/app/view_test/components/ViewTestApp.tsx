@@ -153,8 +153,8 @@ export default function ViewTestApp() {
           Test not found
         </h1>
         <p className="text-gray-600 mb-4" data-testid="view-test-message">
-          No test matches name &quot;{decodeURIComponent(testParam)}&quot; and dataset &quot;
-          {decodeURIComponent(datasetParam)}&quot;.
+          No test matches name &quot;{testParam}&quot; and dataset &quot;
+          {datasetParam}&quot;.
         </p>
         <Button variant="outline" asChild>
           <Link href="/benchmark" data-testid="view-test-back-to-benchmark">
