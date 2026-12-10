@@ -118,8 +118,21 @@ class TestSqlAlchemyBenchmarkRunTestPromptMetricReasoningRepository:
         prompt_id = _seed_run_prompts(1)[0]
         assert repo.get_latest_metric_reasoning(prompt_id) is None
 
-    @pytest.mark.parametrize("reasoning", [None, "", "   "])
-    def test_add_rejects_blank_reasoning_and_writes_nothing(self, repo, reasoning):
+    def test_add_empty_reasoning_supersedes_previous_row(self, repo):
+        prompt_id = _seed_run_prompts(1)[0]
+
+        first = repo.add_metric_reasoning(prompt_id, "first reasoning")
+        second = repo.add_metric_reasoning(prompt_id, "")
+
+        assert _reasoning_row_count() == 2
+        assert second.id > first.id
+        latest = repo.get_latest_metric_reasoning(prompt_id)
+        assert latest is not None
+        assert latest.id == second.id
+        assert latest.reasoning == ""
+
+    @pytest.mark.parametrize("reasoning", [None, 123])
+    def test_add_rejects_non_string_reasoning_and_writes_nothing(self, repo, reasoning):
         prompt_id = _seed_run_prompts(1)[0]
         with pytest.raises(ValueError):
             repo.add_metric_reasoning(prompt_id, reasoning)

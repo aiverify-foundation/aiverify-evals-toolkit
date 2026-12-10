@@ -19,7 +19,7 @@ def _saved_entity(reasoning: str) -> BenchmarkRunTestPromptMetricReasoningEntity
 
 
 class TestSaveIfPresent:
-    """save_if_present inserts only a non-empty reason string."""
+    """save_if_present inserts any string reason (including empty strings)."""
 
     def test_inserts_original_reason_string(self):
         """A non-empty reason is passed through unchanged."""
@@ -39,17 +39,29 @@ class TestSaveIfPresent:
         )
         assert saved is repository.add_metric_reasoning.return_value
 
+    def test_inserts_empty_and_whitespace_reason_strings(self):
+        """Empty or whitespace reason strings are persisted to supersede prior rows."""
+        for blank in ("", "   "):
+            repository = MagicMock()
+            repository.add_metric_reasoning.return_value = _saved_entity(blank)
+            service = BenchmarkRunTestPromptMetricReasoningService(
+                repository=repository
+            )
+
+            saved = service.save_if_present(10, {"score": 1.0, "reason": blank})
+
+            repository.add_metric_reasoning.assert_called_once_with(10, blank)
+            assert saved is repository.add_metric_reasoning.return_value
+
     @patch(
         "application.services.benchmark_run_test_prompt_metric_reasoning_service."
         "SqlAlchemyBenchmarkRunTestPromptMetricReasoningRepository"
     )
-    def test_skips_missing_blank_and_non_dict_results(self, mock_repo_class):
+    def test_skips_missing_non_string_and_non_dict_results(self, mock_repo_class):
         """No repository is constructed when there is nothing to store."""
         service = BenchmarkRunTestPromptMetricReasoningService()
 
         assert service.save_if_present(10, {"score": 1.0}) is None
-        assert service.save_if_present(10, {"reason": ""}) is None
-        assert service.save_if_present(10, {"reason": "   "}) is None
         assert service.save_if_present(10, {"reason": None}) is None
         assert service.save_if_present(10, {"reason": 1}) is None
         assert service.save_if_present(10, None) is None

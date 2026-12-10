@@ -37,11 +37,8 @@ class SqlAlchemyBenchmarkRunTestPromptMetricReasoningRepository(
 
     @staticmethod
     def _require_reasoning(reasoning: object) -> str:
-        if not isinstance(reasoning, str) or not reasoning.strip():
-            raise ValueError(
-                "reasoning must be a non-empty string; no row is stored when "
-                "the metric produces no reasoning"
-            )
+        if not isinstance(reasoning, str):
+            raise ValueError("reasoning must be a string")
         return reasoning
 
     @override
