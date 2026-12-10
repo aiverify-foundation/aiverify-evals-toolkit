@@ -80,11 +80,15 @@ async function createModelConfig(request, baseURL, providerId, modelName) {
  * datasets are small, and the stub connectors answer instantly).
  * Returns the run name; use waitForRun() to get the finished row.
  */
-async function startRun(request, baseURL, { bundleName, providerSystemName, runName }) {
+async function startRun(request, baseURL, { bundleName, providerSystemName, runName, onBeforeStart }) {
   const bundle = await findBundle(request, baseURL, bundleName);
   const provider = await findProvider(request, baseURL, providerSystemName);
   expect(provider, `provider ${providerSystemName} is listed`).toBeTruthy();
   const model = await createModelConfig(request, baseURL, Number(provider.id), provider.defaultModel);
+
+  if (onBeforeStart) {
+    onBeforeStart();
+  }
 
   const response = await request.post(`${baseURL}/api/start-benchmark-run`, {
     data: {

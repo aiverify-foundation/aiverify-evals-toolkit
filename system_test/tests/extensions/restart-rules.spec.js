@@ -41,24 +41,33 @@ test.describe('restart rules for overlay edits', () => {
 
       // The bundle is seeded, but there is no metrics entry for it, so the run logs the error.
       // The run row still ends as "completed", because each prompt records the error.
-      const firstOffset = api.logOffset();
+      // Capture log offsets right before POST /api/start-benchmark-run so GET /api/bundles
+      // (which runs in the un-restarted API process with its startup AppConfig) does not
+      // pollute the worker log assertions.
+      let firstOffset = api.logOffset();
       const firstRun = uniqueName('e2e-no-metric-config');
       await startRun(request, api.baseURL, {
         bundleName: METRIC_BUNDLE_NAME,
         providerSystemName: OK_SYSTEM_NAME,
         runName: firstRun,
+        onBeforeStart: () => {
+          firstOffset = api.logOffset();
+        },
       });
       await waitForRun(request, api.baseURL, firstRun);
       expect(api.logSince(firstOffset)).toContain(MISSING_METRIC_LOG);
 
       // Add the metrics entry to the overlay config without restarting the API.
       writeText(path.join(api.overlayPath, 'moonshot_config.yaml'), configYaml({ withExtensionMetric: true }));
-      const secondOffset = api.logOffset();
+      let secondOffset = api.logOffset();
       const secondRun = uniqueName('e2e-config-reread-by-worker');
       await startRun(request, api.baseURL, {
         bundleName: METRIC_BUNDLE_NAME,
         providerSystemName: OK_SYSTEM_NAME,
         runName: secondRun,
+        onBeforeStart: () => {
+          secondOffset = api.logOffset();
+        },
       });
       const completed = await waitForRun(request, api.baseURL, secondRun);
       expect(completed.status).toBe('completed');
