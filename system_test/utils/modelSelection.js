@@ -413,11 +413,11 @@ async function selectFirstSeededModel(page) {
 async function expandRequiredEndpointsCard(page) {
   const cardTitle = page.locator('[data-testid="required-endpoints-card-title"]');
   await expect(cardTitle).toBeVisible({ timeout: 15000 });
-  const connectButton = page.locator('[data-testid^="required-endpoint-connect-"]').first();
-  const isConnectVisible = await connectButton.isVisible().catch(() => false);
-  if (!isConnectVisible) {
-    await cardTitle.click();
+  const trigger = page.locator('button', { has: cardTitle });
+  if ((await trigger.getAttribute('aria-expanded')) === 'false') {
+    await trigger.click();
   }
+  const connectButton = page.locator('[data-testid^="required-endpoint-connect-"]').first();
   await expect(connectButton).toBeVisible({ timeout: 10000 });
 }
 
