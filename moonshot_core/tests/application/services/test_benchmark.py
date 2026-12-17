@@ -177,7 +177,7 @@ class TestBenchmarkService:
         dto = benchmark_service.get_benchmark_test_by_id("any")
         assert dto.requires_llm_aaj is True
         assert dto.metric_provider_system_name == "openai_adapter"
-        assert dto.metric_grader_model_name == "gpt-5-mini"
+        assert dto.metric_grader_model_name == "gpt-6.1-terra"
 
     @pytest.mark.skip(
         reason="AAJ provider/model names now come from moonshot_config Bedrock adapters; "
