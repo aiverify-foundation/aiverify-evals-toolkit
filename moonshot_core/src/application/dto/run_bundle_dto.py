@@ -382,3 +382,11 @@ class BenchmarkRunResultsResponseDTO(BaseModel):
     test_run_status: List[BenchmarkRunTestStatusSummaryDTO] = Field(
         default_factory=list
     )
+
+
+class PatchBenchmarkRunRequestDTO(BaseModel):
+    """
+    Request body for PATCH /api/benchmark-runs/{run_id} to rename a benchmark run.
+    """
+
+    name: str

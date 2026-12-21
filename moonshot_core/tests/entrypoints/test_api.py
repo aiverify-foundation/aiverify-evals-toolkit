@@ -1313,3 +1313,104 @@ def test_regenerate_failed_progress_success(
     assert body["done"] == 2
     assert body["failed"] == 0
 
+
+@patch("entrypoints.api.FeatureFlags")
+def test_patch_benchmark_run_flag_off_returns_404(mock_feature_flags_class):
+    mock_feature_flags_class.return_value.is_enabled.return_value = False
+    response = client.patch("/api/benchmark-runs/1", json={"name": "New Name"})
+    assert response.status_code == 404
+    assert "AIVET_DEC2026_MOON840" in response.json()["detail"]
+
+
+@patch("entrypoints.api.FeatureFlags")
+def test_patch_benchmark_run_empty_name_returns_400(mock_feature_flags_class):
+    mock_feature_flags_class.return_value.is_enabled.return_value = True
+    response = client.patch("/api/benchmark-runs/1", json={"name": "   "})
+    assert response.status_code == 400
+    assert "empty" in response.json()["detail"].lower()
+
+
+@patch("entrypoints.api.BenchmarkRunService")
+@patch("entrypoints.api.FeatureFlags")
+def test_patch_benchmark_run_not_found_returns_404(
+    mock_feature_flags_class, mock_run_service_class
+):
+    mock_feature_flags_class.return_value.is_enabled.return_value = True
+    mock_run_service_class.return_value.get_run_by_id.return_value = None
+    response = client.patch("/api/benchmark-runs/999", json={"name": "Renamed"})
+    assert response.status_code == 404
+
+
+@patch("entrypoints.api.BenchmarkRunService")
+@patch("entrypoints.api.FeatureFlags")
+def test_patch_benchmark_run_duplicate_name_returns_409(
+    mock_feature_flags_class, mock_run_service_class
+):
+    from domain.entities.benchmark_run_entity import BenchmarkRunEntity
+
+    mock_feature_flags_class.return_value.is_enabled.return_value = True
+    service = mock_run_service_class.return_value
+    service.get_run_by_id.return_value = BenchmarkRunEntity(
+        id=1, name="Run A", status="completed", endpoint_type="LLM"
+    )
+    service.get_run_by_name.return_value = BenchmarkRunEntity(
+        id=2, name="Run B", status="completed", endpoint_type="LLM"
+    )
+
+    response = client.patch("/api/benchmark-runs/1", json={"name": "Run B"})
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Test name needs to be unique"
+
+
+@patch("entrypoints.api.BenchmarkRunService")
+@patch("entrypoints.api.FeatureFlags")
+def test_patch_benchmark_run_same_name_is_noop(
+    mock_feature_flags_class, mock_run_service_class
+):
+    from application.dto.run_bundle_dto import BenchmarkRunResponseDTO
+    from domain.entities.benchmark_run_entity import BenchmarkRunEntity
+
+    mock_feature_flags_class.return_value.is_enabled.return_value = True
+    entity = BenchmarkRunEntity(
+        id=1, name="Run A", status="running", endpoint_type="LLM"
+    )
+    service = mock_run_service_class.return_value
+    service.get_run_by_id.return_value = entity
+    service.to_response_dto.return_value = BenchmarkRunResponseDTO(
+        id=1, name="Run A", status="running", endpoint_type="LLM"
+    )
+
+    response = client.patch("/api/benchmark-runs/1", json={"name": "  Run A  "})
+    assert response.status_code == 200
+    assert response.json()["name"] == "Run A"
+    service.update_run.assert_not_called()
+
+
+@patch("entrypoints.api.BenchmarkRunService")
+@patch("entrypoints.api.FeatureFlags")
+def test_patch_benchmark_run_success(
+    mock_feature_flags_class, mock_run_service_class
+):
+    from application.dto.run_bundle_dto import BenchmarkRunResponseDTO
+    from domain.entities.benchmark_run_entity import BenchmarkRunEntity
+
+    mock_feature_flags_class.return_value.is_enabled.return_value = True
+    entity = BenchmarkRunEntity(
+        id=1, name="Old Name", status="completed", endpoint_type="LLM"
+    )
+    updated = BenchmarkRunEntity(
+        id=1, name="New Name", status="completed", endpoint_type="LLM"
+    )
+    service = mock_run_service_class.return_value
+    service.get_run_by_id.return_value = entity
+    service.get_run_by_name.return_value = None
+    service.update_run.return_value = updated
+    service.to_response_dto.return_value = BenchmarkRunResponseDTO(
+        id=1, name="New Name", status="completed", endpoint_type="LLM"
+    )
+
+    response = client.patch("/api/benchmark-runs/1", json={"name": "  New Name  "})
+    assert response.status_code == 200
+    assert response.json()["name"] == "New Name"
+    service.update_run.assert_called_once()
+

@@ -66,6 +66,7 @@ from application.dto.run_bundle_dto import (
     BenchmarkRunTestBundleResponseDTO,
     BenchmarkRunTestPromptResponseDTO,
     CheckBenchmarkRunNameResponseDTO,
+    PatchBenchmarkRunRequestDTO,
     PatchBenchmarkRunTestPromptUserDTO,
     StartBenchmarkRunRequestDTO,
     StartBenchmarkRunResponseDTO,
@@ -874,6 +875,69 @@ async def get_benchmark_run(run_id: int) -> BenchmarkRunResponseDTO:
         raise HTTPException(
             status_code=500,
             detail=f"Failed to fetch benchmark run: {str(e)}",
+        )
+
+
+@app.patch(
+    "/api/benchmark-runs/{run_id}",
+    response_model=BenchmarkRunResponseDTO,
+)
+async def patch_benchmark_run(
+    run_id: int,
+    body: PatchBenchmarkRunRequestDTO,
+) -> BenchmarkRunResponseDTO:
+    """
+    Rename an existing benchmark run.
+
+    Gated by feature flag AIVET_DEC2026_MOON840.
+    Returns 400 if name is empty, 404 if flag is off or run does not exist,
+    and 409 if another benchmark run already uses the requested name.
+    """
+    if not FeatureFlags().is_enabled(FeatureFlagNames.AIVET_DEC2026_MOON840):
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                "Benchmark run rename is unavailable "
+                "(feature flag AIVET_DEC2026_MOON840 is off)."
+            ),
+        )
+    trimmed = body.name.strip()
+    if not trimmed:
+        raise HTTPException(status_code=400, detail="Test name must not be empty.")
+    try:
+        from sqlalchemy.exc import IntegrityError
+
+        service = BenchmarkRunService()
+        entity = service.get_run_by_id(run_id)
+        if entity is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Benchmark run not found: run_id={run_id}",
+            )
+        if entity.name == trimmed:
+            return service.to_response_dto(entity)
+        existing = service.get_run_by_name(trimmed)
+        if existing is not None and existing.id != run_id:
+            raise HTTPException(
+                status_code=409,
+                detail="Test name needs to be unique",
+            )
+        entity.name = trimmed
+        try:
+            updated = service.update_run(entity)
+        except IntegrityError as e:
+            raise HTTPException(
+                status_code=409,
+                detail="Test name needs to be unique",
+            ) from e
+        return service.to_response_dto(updated)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error updating benchmark run run_id={run_id}: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to update benchmark run: {str(e)}",
         )
 
 

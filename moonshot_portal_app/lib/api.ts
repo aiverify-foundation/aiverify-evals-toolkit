@@ -1032,6 +1032,42 @@ export async function downloadBenchmarkRunResults(
 }
 
 /**
+ * Rename an existing benchmark run.
+ * Gated by feature flag AIVET_DEC2026_MOON840 on the API.
+ */
+export async function patchBenchmarkRunName(
+  runId: number,
+  name: string
+): Promise<BenchmarkRun> {
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/benchmark-runs/${runId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    if (!response.ok) {
+      const errorText = await response.text().catch(() => 'Unknown error');
+      const detail = parseErrorDetail(errorText);
+      if (response.status !== 409) {
+        console.error(`API Error: ${response.status} - ${errorText}`);
+      }
+      throw new ApiError(detail, response.status, response.statusText);
+    }
+    return response.json() as Promise<BenchmarkRun>;
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    if (error instanceof TypeError && error.message.includes('fetch')) {
+      throw new ApiError(
+        `Cannot connect to API server at ${getApiDisplayUrl()}. Please ensure the backend is running.`
+      );
+    }
+    throw new ApiError(
+      `Network error: ${error instanceof Error ? error.message : 'Unknown error'}`
+    );
+  }
+}
+
+/**
  * Updates user verdict (user_evaluation) and notes (user_notes) for one benchmark_run_test_prompt row.
  */
 export async function patchBenchmarkRunPromptUserFeedback(

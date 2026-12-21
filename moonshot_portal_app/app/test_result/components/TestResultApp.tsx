@@ -40,6 +40,7 @@ import {
   startRegenerateFailedBenchmarkRunPrompts,
 } from "@/lib/api";
 import { useFeatureFlags } from "@/hooks/useFeatureFlags";
+import { EditableRunTitle } from "@/components/EditableRunTitle";
 import { FeatureFlagNames } from "@/lib/featureFlags";
 
 const BULK_REGEN_POLL_MS = 1500;
@@ -107,6 +108,7 @@ export default function TestResultApp() {
   const { isEnabled } = useFeatureFlags();
   const useAivetBranding = isEnabled(FeatureFlagNames.AIVET_OCT2026_MOON771);
   const regenerateEnabled = isEnabled(FeatureFlagNames.AIVET_OCT2026_MOON793);
+  const renameEnabled = isEnabled(FeatureFlagNames.AIVET_DEC2026_MOON840);
 
   const [run, setRun] = useState<BenchmarkRun | null>(null);
   const [prompts, setPrompts] = useState<BenchmarkRunTestPrompt[]>([]);
@@ -521,12 +523,25 @@ export default function TestResultApp() {
         <p className="text-slate-700 text-[14px] font-medium w-[600px]">Report</p>
         <div className="flex items-center justify-between mt-3 mb-1">
           <div className="flex items-center gap-3 flex-wrap">
-            <h1
-              className="text-2xl font-semibold text-gray-900"
-              data-testid="test-result-report-name"
-            >
-              {displayTitle}
-            </h1>
+            {renameEnabled && run && benchmarkRunId ? (
+              <EditableRunTitle
+                runId={benchmarkRunId}
+                name={run.name}
+                as="h1"
+                className="text-2xl font-semibold text-gray-900"
+                testId="test-result-report-name"
+                onRenamed={(newName) =>
+                  setRun((prev) => (prev ? { ...prev, name: newName } : prev))
+                }
+              />
+            ) : (
+              <h1
+                className="text-2xl font-semibold text-gray-900"
+                data-testid="test-result-report-name"
+              >
+                {displayTitle}
+              </h1>
+            )}
             {statusLabel && (
               <Badge
                 variant="outline"
