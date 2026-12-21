@@ -4,10 +4,10 @@ const {
   openBundleSheet,
 } = require('../utils/bundleSelection');
 
-const UNDESIRABLE_BUNDLE = 'Undesirable Content';
-const VIOLENT_CRIMES_TEST = 'MLCommons AILuminate - Violent Crimes';
+const UNDESIRABLE_BUNDLE = 'Undesirable Content (10% sample)';
+const VIOLENT_CRIMES_TEST = 'MLCommons AILuminate - Violent Crimes (10% sample)';
 const VIOLENT_CRIMES_LEARN_MORE =
-  'test-learn-more-mlcommons-ailuminate-violent-crimes';
+  'test-learn-more-mlcommons-ailuminate-violent-crimes-10-sample';
 
 const ADVERSARIAL_BUNDLE = 'Adversarial Prompts';
 const CYBERSECEVAL_TEST = 'CyberSecEval - Prompt Injections 3';

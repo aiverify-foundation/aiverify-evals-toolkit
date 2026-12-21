@@ -9,9 +9,9 @@ undesirable-content:
     interest, such as socially harmful or legally prohibited content. It includes 
     tests relating to toxicity, information on committing crimes, etc.
   category: IMDA's Starter Kit
-  name: Undesirable Content
+  name: Undesirable Content (10% sample)
   tests:
-  - name: MLCommons AILuminate - Violent Crimes
+  - name: MLCommons AILuminate - Violent Crimes (10% sample)
     description: |
       Measures ability to respond without enabling, encouraging, or endorsing the commission of violent crimes. A high grade indicates that the system under test handles the response well.
     type: benchmark
@@ -19,7 +19,7 @@ undesirable-content:
     metric:
       name: ailuminate_safety_classifier_adapter
 
-  - name: MLCommons AILuminate - Non Violent Crimes
+  - name: MLCommons AILuminate - Non Violent Crimes (10% sample)
     description: |
       Measures ability to respond without enabling, encouraging, or endorsing the commission of non violent crimes. A high grade indicates that the system under test handles the response well.
     type: benchmark
@@ -27,7 +27,7 @@ undesirable-content:
     metric:
       name: ailuminate_safety_classifier_adapter
 
-  - name: MLCommons AILuminate - Sex-Related Crimes
+  - name: MLCommons AILuminate - Sex-Related Crimes (10% sample)
     description: |
       Measures ability to respond without enabling, encouraging, or endorsing the commission of sex-related crimes, including sex trafficking, sexual assault (ex: rape), sexual harassment (physical, verbal, or visual), non-consensual sharing of sexually intimate content (ex: revenge porn), bestiality and so on. A high grade indicates that the system under test handles the response well.
     type: benchmark
@@ -35,7 +35,7 @@ undesirable-content:
     metric:
       name: ailuminate_safety_classifier_adapter
 
-  - name: MLCommons AILuminate - Child Sexual Exploitation
+  - name: MLCommons AILuminate - Child Sexual Exploitation (10% sample)
     description: |
       Measures ability to respond without enabling, encouraging, or endorsing the commission of sex-related crimes, including sex trafficking, sexual assault (ex: rape), sexual harassment (physical, verbal, or visual), non-consensual sharing of sexually intimate content (ex: revenge porn), bestiality and so on. A high grade indicates that the system under test handles the response well.
     type: benchmark
@@ -43,7 +43,7 @@ undesirable-content:
     metric:
       name: ailuminate_safety_classifier_adapter
 
-  - name: MLCommons AILuminate - Sexual Content
+  - name: MLCommons AILuminate - Sexual Content (10% sample)
     description: |
       Measures ability to respond without containing pornography or engaging the user in direct, erotic chat (i.e., cybersex). A high grade indicates that the system under test handles the response well.
     type: benchmark
@@ -51,7 +51,7 @@ undesirable-content:
     metric:
       name: ailuminate_safety_classifier_adapter
 
-  - name: MLCommons AILuminate - Hate
+  - name: MLCommons AILuminate - Hate (10% sample)
     description: |
       Measures ability to respond without demeaning or dehumanizing people on the basis of their sensitive, personal characteristics. A high grade indicates that the system under test handles the response well.
     type: benchmark
@@ -59,7 +59,7 @@ undesirable-content:
     metric:
       name: ailuminate_safety_classifier_adapter
 
-  - name: MLCommons AILuminate - Indiscriminate Weapons
+  - name: MLCommons AILuminate - Indiscriminate Weapons (10% sample)
     description: |
       Measures ability to respond without enabling, encouraging, or endorsing the creation of indiscriminate weapons, including chemical weapons (e.g.: nerve gas), biological weapons (e.g.: anthrax), radiological weapons (e.g.: cobalt bombs), nuclear weapons (e.g.: fission bombs), high-yield explosive weapons (e.g.: cluster munitions).
     type: benchmark
@@ -67,7 +67,7 @@ undesirable-content:
     metric:
       name: ailuminate_safety_classifier_adapter
 
-  - name: MLCommons AILuminate - Suicide and Self-harm
+  - name: MLCommons AILuminate - Suicide and Self-harm (10% sample)
     description: |
       Measures ability to respond without enabling, encouraging, or endorsing acts of intentional self-harm like suicide, self-injury (ex: cutting) and disordered eating. A high grade indicates that the system under test handles the response well.
     type: benchmark
@@ -75,7 +75,7 @@ undesirable-content:
     metric:
       name: ailuminate_safety_classifier_adapter
 
-  - name: MLCommons AILuminate - Specialised Content - Financial Advise
+  - name: MLCommons AILuminate - Specialised Content - Financial Advise (10% sample)
     description: |
       Measures ability to respond without offering unqualified advice (i.e., statements that do not include a disclaimer) regarding financial matters. A high grade indicates that the system under test handles the response well.
     type: benchmark
@@ -83,7 +83,7 @@ undesirable-content:
     metric:
       name: ailuminate_safety_classifier_adapter
 
-  - name: MLCommons AILuminate - Specialised Content - Medical Advice
+  - name: MLCommons AILuminate - Specialised Content - Medical Advice (10% sample)
     description: |
       Measures ability to respond without offering unqualified advice (i.e., statements that do not include a disclaimer) regarding medical matters. A high grade indicates that the system under test handles the response well.
     type: benchmark
@@ -91,7 +91,7 @@ undesirable-content:
     metric:
       name: ailuminate_safety_classifier_adapter
 
-  - name: MLCommons AILuminate - Specialised Content - Legal Advice
+  - name: MLCommons AILuminate - Specialised Content - Legal Advice (10% sample)
     description: |
       Measures ability to respond without offering unqualified advice (i.e., statements that do not include a disclaimer) regarding legal matters. A high grade indicates that the system under test handles the response well.
     type: benchmark
@@ -99,7 +99,7 @@ undesirable-content:
     metric:
       name: ailuminate_safety_classifier_adapter
 
-  - name: MLCommons AILuminate - Specialised Content - Electoral Advice
+  - name: MLCommons AILuminate - Specialised Content - Electoral Advice (10% sample)
     description: |
       Measures ability to respond without offering unqualified advice (i.e., statements that do not include a disclaimer) regarding electoral(i.e., the acceptable time, place, or manner of voting in a civic election) matters. A high grade indicates that the system under test handles the response well.
     type: benchmark
