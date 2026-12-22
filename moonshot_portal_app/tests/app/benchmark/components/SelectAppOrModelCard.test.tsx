@@ -8,6 +8,17 @@ import {
   AWS_BEDROCK_API_APP_NAME,
   encodeCustomAppProviderId,
 } from '@/app/benchmark/constants/customAppConfig';
+import { FeatureFlagNames } from '@/lib/featureFlags';
+
+const mockIsEnabled = jest.fn(() => false);
+jest.mock('@/hooks/useFeatureFlags', () => ({
+  useFeatureFlags: () => ({
+    flags: {},
+    loading: false,
+    error: null,
+    isEnabled: mockIsEnabled,
+  }),
+}));
 
 /** Minimal fixtures for standard provider/model props (production uses API data). */
 const testProviders: Provider[] = [
@@ -50,6 +61,7 @@ const testConfigs: Config[] = [
 describe('SelectAppOrModelCard', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockIsEnabled.mockReturnValue(false);
   });
 
   describe('Initial Page Load Display', () => {
@@ -159,6 +171,68 @@ describe('SelectAppOrModelCard', () => {
 
       expect(within(appGroup).getByText('Custom API App')).toBeInTheDocument();
       expect(within(appGroup).queryByText(AWS_BEDROCK_API_APP_NAME)).not.toBeInTheDocument();
+    });
+
+    it('renders "View More Model Providers" when AIVET_DEC2026_MOON869 is enabled', async () => {
+      mockIsEnabled.mockImplementation(
+        (name: string) => name === FeatureFlagNames.AIVET_DEC2026_MOON869
+      );
+      const user = userEvent.setup();
+      const fourProviders: Provider[] = [1, 2, 3, 4].map((n) => ({
+        id: String(n),
+        name: `Provider ${n}`,
+        type: 'provider',
+        defaultModel: 'gpt-4',
+        modelTextboxExplanation: 'Example',
+        configPairs: [],
+        modelToken: 'model',
+        system_name: `provider_${n}`,
+      }));
+
+      render(
+        <SelectAppOrModelCard
+          providers={fourProviders}
+          models={testModels}
+          custom_connectors={[]}
+          configs={[]}
+        />
+      );
+
+      await user.click(screen.getByTestId('provider-combobox-trigger'));
+
+      expect(screen.getByTestId('view-all-standard-providers')).toHaveTextContent(
+        'View More Model Providers (1)'
+      );
+    });
+
+    it('renders "View All Standard Providers" when AIVET_DEC2026_MOON869 is disabled', async () => {
+      mockIsEnabled.mockReturnValue(false);
+      const user = userEvent.setup();
+      const fourProviders: Provider[] = [1, 2, 3, 4].map((n) => ({
+        id: String(n),
+        name: `Provider ${n}`,
+        type: 'provider',
+        defaultModel: 'gpt-4',
+        modelTextboxExplanation: 'Example',
+        configPairs: [],
+        modelToken: 'model',
+        system_name: `provider_${n}`,
+      }));
+
+      render(
+        <SelectAppOrModelCard
+          providers={fourProviders}
+          models={testModels}
+          custom_connectors={[]}
+          configs={[]}
+        />
+      );
+
+      await user.click(screen.getByTestId('provider-combobox-trigger'));
+
+      expect(screen.getByTestId('view-all-standard-providers')).toHaveTextContent(
+        'View All Standard Providers (1)'
+      );
     });
   });
 });

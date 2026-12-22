@@ -11,6 +11,8 @@ import { isBedrockWebSearchProvider } from "@/lib/bedrockWebSearch";
 import type { Provider, ModelConfig, Config, ModelApp, ProviderListEntry } from "../types/modelSelection";
 import type { CustomAppConfigDTO, DatabaseModelConfigDTO } from "@/lib/api";
 import { useAppDispatch, useAppSelector } from "@/hooks/reduxHooks";
+import { useFeatureFlags } from "@/hooks/useFeatureFlags";
+import { FeatureFlagNames } from "@/lib/featureFlags";
 import {
   setSelectedProvider,
   setSelectedModel,
@@ -23,6 +25,9 @@ import { getModelAppConfigInfo } from "./customApplicationSheetShared";
 import EditModelSheet from "./EditModelSheet";
 import EditCustomApplicationSheet from "./EditCustomApplicationSheet";
 import EditBedrockApplicationSheet from "./EditBedrockApplicationSheet";
+
+const DEFAULT_PROVIDERS_SHOWN = 3;
+const DEFAULT_CUSTOM_CONNECTORS_SHOWN = 3;
 
 interface SelectAppOrModelCardProps {
   // Raw data
@@ -45,6 +50,10 @@ export default function SelectAppOrModelCard({
   onConfigsSaved,
 }: SelectAppOrModelCardProps) {
   const dispatch = useAppDispatch();
+  const { isEnabled } = useFeatureFlags();
+  const useViewMoreModelProvidersLabel = isEnabled(
+    FeatureFlagNames.AIVET_DEC2026_MOON869
+  );
   
   // Redux state
   const { selectedProvider, selectedModel, selectedConfig, isConfigValid } = useAppSelector(state => state.modelSelection);
@@ -207,7 +216,7 @@ export default function SelectAppOrModelCard({
                         <CommandEmpty>No provider found.</CommandEmpty>
                         <CommandGroup heading="Model Providers" data-testid="model-providers-group">
                           {modelProviderRows
-                            .slice(0, showAllStandardProviders ? modelProviderRows.length : 3)
+                            .slice(0, showAllStandardProviders ? modelProviderRows.length : DEFAULT_PROVIDERS_SHOWN)
                             .map((row) => (
                             <CommandItem
                               key={row.id}
@@ -233,7 +242,7 @@ export default function SelectAppOrModelCard({
                               </span>
                             </CommandItem>
                           ))}
-                          {!showAllStandardProviders && modelProviderRows.length > 3 && (
+                          {!showAllStandardProviders && modelProviderRows.length > DEFAULT_PROVIDERS_SHOWN && (
                             <CommandItem
                               value="view-all-standard"
                               onSelect={() => {
@@ -242,7 +251,10 @@ export default function SelectAppOrModelCard({
                               data-testid="view-all-standard-providers"
                             >
                               <Check className="mr-2 h-4 w-4 opacity-0" />
-                              View All Standard Providers ({modelProviderRows.length - 3})
+                              {useViewMoreModelProvidersLabel
+                                ? "View More Model Providers"
+                                : "View All Standard Providers"}{" "}
+                              ({modelProviderRows.length - DEFAULT_PROVIDERS_SHOWN})
                             </CommandItem>
                           )}
                           {showAllStandardProviders && (
@@ -260,7 +272,7 @@ export default function SelectAppOrModelCard({
                         </CommandGroup>
                         <CommandGroup heading="Application Connectors" data-testid="custom-applications-group">
                           {applicationConnectors
-                            .slice(0, showAllCustomConnectors ? applicationConnectors.length : 3)
+                            .slice(0, showAllCustomConnectors ? applicationConnectors.length : DEFAULT_CUSTOM_CONNECTORS_SHOWN)
                             .map((connector) => (
                             <CommandItem
                               key={connector.id}
@@ -278,7 +290,7 @@ export default function SelectAppOrModelCard({
                               {connector.name}
                             </CommandItem>
                           ))}
-                          {!showAllCustomConnectors && applicationConnectors.length > 3 && (
+                          {!showAllCustomConnectors && applicationConnectors.length > DEFAULT_CUSTOM_CONNECTORS_SHOWN && (
                             <CommandItem
                               value="view-all-custom"
                               onSelect={() => {
@@ -287,7 +299,7 @@ export default function SelectAppOrModelCard({
                               data-testid="view-all-custom-connectors"
                             >
                               <Check className="mr-2 h-4 w-4 opacity-0" />
-                              View All Custom Connectors ({applicationConnectors.length - 3})
+                              View All Custom Connectors ({applicationConnectors.length - DEFAULT_CUSTOM_CONNECTORS_SHOWN})
                             </CommandItem>
                           )}
                           {showAllCustomConnectors && (
