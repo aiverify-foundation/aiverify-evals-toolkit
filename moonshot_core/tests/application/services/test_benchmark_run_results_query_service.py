@@ -236,3 +236,110 @@ def test_list_prompt_dtos_skips_reasoning_when_flag_disabled(
     mock_feature_flags.return_value.is_enabled.assert_called_with(
         FeatureFlagNames.AIVET_NOV2026_MOON827
     )
+
+
+@patch(
+    "application.services.benchmark_run_results_query_service.metric_evaluator_prompt",
+    return_value="Grade the response strictly.",
+)
+@patch(
+    "application.services.benchmark_run_results_query_service.metric_grader_model_name",
+    return_value="gpt-4o-mini",
+)
+@patch(
+    "application.services.benchmark_run_results_query_service.SqlAlchemyBenchmarkRunTestErrorRepository"
+)
+@patch(
+    "application.services.benchmark_run_results_query_service.BenchmarkRunPromptService"
+)
+def test_list_prompt_dtos_enriches_evaluator_metadata_when_flag_enabled(
+    mock_prompt_service_class,
+    mock_error_repo_class,
+    mock_grader_model,
+    mock_eval_prompt,
+    mock_feature_flags,
+):
+    mock_feature_flags.return_value.is_enabled.side_effect = (
+        lambda flag: flag == FeatureFlagNames.AIVET_DEC2026_MOON687
+    )
+    entities = [
+        BenchmarkRunTestPromptEntity(
+            id=42,
+            run_test_id=7,
+            prompt_id=3,
+            status="completed",
+            evaluation_prediction_result=str({"score": 1}),
+        ),
+        BenchmarkRunTestPromptEntity(
+            id=43,
+            run_test_id=7,
+            prompt_id=4,
+            status="completed",
+            evaluation_prediction_result=str({"score": 0}),
+        ),
+    ]
+    mock_prompt_service_class.return_value.get_all_prompts_by_run_id.return_value = (
+        entities
+    )
+    mock_error_repo_class.return_value.get_latest_by_prompt_ids.return_value = {}
+
+    service = BenchmarkRunResultsQueryService()
+    with patch.object(
+        service,
+        "_run_test_enrichment_maps",
+        return_value=({7: "Safety"}, {7: 99}, {7: "sg_uc_classifier_adapter"}),
+    ):
+        dtos = service.list_prompt_dtos(run_id=1)
+
+    assert dtos[0].metric_grader_model_name == "gpt-4o-mini"
+    assert dtos[0].metric_evaluator_prompt == "Grade the response strictly."
+    assert dtos[1].metric_grader_model_name == "gpt-4o-mini"
+    assert dtos[1].metric_evaluator_prompt == "Grade the response strictly."
+    mock_grader_model.assert_called_once_with({"name": "sg_uc_classifier_adapter"})
+    mock_eval_prompt.assert_called_once_with({"name": "sg_uc_classifier_adapter"})
+
+
+@patch(
+    "application.services.benchmark_run_results_query_service.metric_evaluator_prompt"
+)
+@patch(
+    "application.services.benchmark_run_results_query_service.metric_grader_model_name"
+)
+@patch(
+    "application.services.benchmark_run_results_query_service.SqlAlchemyBenchmarkRunTestErrorRepository"
+)
+@patch(
+    "application.services.benchmark_run_results_query_service.BenchmarkRunPromptService"
+)
+def test_list_prompt_dtos_skips_evaluator_metadata_when_flag_disabled(
+    mock_prompt_service_class,
+    mock_error_repo_class,
+    mock_grader_model,
+    mock_eval_prompt,
+    mock_feature_flags,
+):
+    mock_feature_flags.return_value.is_enabled.return_value = False
+    entity = BenchmarkRunTestPromptEntity(
+        id=42,
+        run_test_id=7,
+        prompt_id=3,
+        status="completed",
+        evaluation_prediction_result=str({"score": 1}),
+    )
+    mock_prompt_service_class.return_value.get_all_prompts_by_run_id.return_value = [
+        entity
+    ]
+    mock_error_repo_class.return_value.get_latest_by_prompt_ids.return_value = {}
+
+    service = BenchmarkRunResultsQueryService()
+    with patch.object(
+        service,
+        "_run_test_enrichment_maps",
+        return_value=({7: "Safety"}, {7: 99}, {7: "sg_uc_classifier_adapter"}),
+    ):
+        dtos = service.list_prompt_dtos(run_id=1)
+
+    assert dtos[0].metric_grader_model_name is None
+    assert dtos[0].metric_evaluator_prompt is None
+    mock_grader_model.assert_not_called()
+    mock_eval_prompt.assert_not_called()

@@ -44,6 +44,10 @@ from domain.entities.benchmark_run_test_prompt_metric_reasoning_entity import (
 )
 from domain.services.enums.feature_flag_names import FeatureFlagNames
 from domain.services.feature_flags import FeatureFlags
+from domain.services.metric_aaj_requirements import (
+    metric_evaluator_prompt,
+    metric_grader_model_name,
+)
 
 # Two-sided tail mass for per-test margin_of_error on GET .../results (95% interval).
 RUN_RESULTS_SCORE_CONFIDENCE_ALPHA = 0.05
@@ -64,6 +68,9 @@ class BenchmarkRunResultsQueryService:
         run_test_to_name, run_test_to_test_id, run_test_to_metric_name = (
             self._run_test_enrichment_maps(run_id)
         )
+        metric_to_grader_model, metric_to_evaluator_prompt = (
+            self._metric_evaluator_maps(run_test_to_metric_name.values())
+        )
         errors_by_prompt_id = self._latest_errors_by_prompt_id(entities)
         reasoning_by_prompt_id = self._latest_reasoning_by_prompt_id(entities)
         return [
@@ -75,6 +82,8 @@ class BenchmarkRunResultsQueryService:
                     run_test_to_metric_name,
                     errors_by_prompt_id,
                     reasoning_by_prompt_id,
+                    metric_to_grader_model,
+                    metric_to_evaluator_prompt,
                 )
             )
             for e in entities
@@ -164,6 +173,9 @@ class BenchmarkRunResultsQueryService:
         run_test_to_name, run_test_to_test_id, run_test_to_metric_name = (
             self._run_test_enrichment_maps(run_id)
         )
+        metric_to_grader_model, metric_to_evaluator_prompt = (
+            self._metric_evaluator_maps(run_test_to_metric_name.values())
+        )
         errors_by_prompt_id = self._latest_errors_by_prompt_id([entity])
         reasoning_by_prompt_id = self._latest_reasoning_by_prompt_id([entity])
         return BenchmarkRunTestPromptResponseDTO.model_validate(
@@ -174,8 +186,28 @@ class BenchmarkRunResultsQueryService:
                 run_test_to_metric_name,
                 errors_by_prompt_id,
                 reasoning_by_prompt_id,
+                metric_to_grader_model,
+                metric_to_evaluator_prompt,
             )
         )
+
+    @staticmethod
+    def _metric_evaluator_maps(
+        metric_names,
+    ) -> tuple[dict[str, Optional[str]], dict[str, Optional[str]]]:
+        """Resolve grader model name and evaluator prompt once per unique metric name."""
+        if not FeatureFlags().is_enabled(FeatureFlagNames.AIVET_DEC2026_MOON687):
+            return {}, {}
+        grader_models: dict[str, Optional[str]] = {}
+        evaluator_prompts: dict[str, Optional[str]] = {}
+        for name in set(metric_names):
+            cleaned = (name or "").strip()
+            if not cleaned:
+                continue
+            metric_dict = {"name": cleaned}
+            grader_models[cleaned] = metric_grader_model_name(metric_dict)
+            evaluator_prompts[cleaned] = metric_evaluator_prompt(metric_dict)
+        return grader_models, evaluator_prompts
 
     @staticmethod
     def _latest_errors_by_prompt_id(
@@ -209,6 +241,8 @@ class BenchmarkRunResultsQueryService:
         reasoning_by_prompt_id: Optional[
             dict[int, BenchmarkRunTestPromptMetricReasoningEntity]
         ] = None,
+        metric_to_grader_model: Optional[dict[str, Optional[str]]] = None,
+        metric_to_evaluator_prompt: Optional[dict[str, Optional[str]]] = None,
     ) -> dict:
         metric_name = run_test_to_metric_name.get(entity.run_test_id, "") or None
         payload = {
@@ -217,6 +251,15 @@ class BenchmarkRunResultsQueryService:
             "test_id": run_test_to_test_id.get(entity.run_test_id),
             "metric_name": metric_name,
         }
+        if metric_name:
+            if metric_to_grader_model:
+                payload["metric_grader_model_name"] = metric_to_grader_model.get(
+                    metric_name
+                )
+            if metric_to_evaluator_prompt:
+                payload["metric_evaluator_prompt"] = metric_to_evaluator_prompt.get(
+                    metric_name
+                )
         if entity.id is not None and (entity.status or "").lower() == "error":
             error = errors_by_prompt_id.get(entity.id)
             if error is not None:

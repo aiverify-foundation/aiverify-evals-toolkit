@@ -364,6 +364,10 @@ export interface BenchmarkRunTestPrompt {
   error_source?: string | null;
   /** Latest metric (judge) reasoning from benchmark_run_test_prompt_metric_reasoning. */
   reasoning?: string | null;
+  /** Grader model name for the prompt's test metric (API-enriched). */
+  metric_grader_model_name?: string | null;
+  /** Evaluator prompt template for the prompt's test metric (API-enriched). */
+  metric_evaluator_prompt?: string | null;
 }
 
 /** Per-test confidence half-width on GET .../results (same scale as `score`). */

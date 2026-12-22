@@ -50,6 +50,8 @@ export interface TestResultTableRow {
         falsePositiveRate?: string
     }
     graderLogic: string
+    metricGraderModelName?: string | null
+    metricEvaluatorPrompt?: string | null
 }
 
 interface TestResultTableProps {

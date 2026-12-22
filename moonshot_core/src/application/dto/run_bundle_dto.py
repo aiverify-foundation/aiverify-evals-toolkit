@@ -296,6 +296,10 @@ class BenchmarkRunTestPromptResponseDTO(BaseModel):
     error_source: Optional[str] = None
     #: Latest metric (judge) reasoning from benchmark_run_test_prompt_metric_reasoning (API-enriched).
     reasoning: Optional[str] = None
+    #: Grader model name for the run-test's metric (API-enriched).
+    metric_grader_model_name: Optional[str] = None
+    #: Evaluator prompt template from MetricPort.get_evaluator_prompt() (API-enriched).
+    metric_evaluator_prompt: Optional[str] = None
 
     @computed_field
     @property

@@ -126,6 +126,8 @@ export function promptToTableRow(
         note: p.user_notes ?? "",
         bundle: bundleDisplayName?.trim() || p.test_name || "—",
         graderLogic: evalPrompt.length > 500 ? `${evalPrompt.slice(0, 500)}…` : evalPrompt,
+        metricGraderModelName: p.metric_grader_model_name ?? null,
+        metricEvaluatorPrompt: p.metric_evaluator_prompt ?? null,
     }
 }
 
