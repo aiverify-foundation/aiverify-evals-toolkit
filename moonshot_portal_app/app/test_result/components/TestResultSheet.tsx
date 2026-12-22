@@ -47,6 +47,7 @@ export default function TestResultSheet({
     const currentItemNumber = currentIndex + 1
     const { isEnabled } = useFeatureFlags()
     const regenerateEnabled = isEnabled(FeatureFlagNames.AIVET_OCT2026_MOON793)
+    const reasonEnabled = isEnabled(FeatureFlagNames.AIVET_NOV2026_MOON827)
     
     // Local state for note to allow controlled input
     const [note, setNote] = useState(currentRow?.note || "")
@@ -59,6 +60,7 @@ export default function TestResultSheet({
     // Refs for scrollable divs
     const promptScrollRef = useRef<HTMLDivElement>(null)
     const responseScrollRef = useRef<HTMLDivElement>(null)
+    const reasoningScrollRef = useRef<HTMLDivElement>(null)
 
     // Update note state when currentRow changes
     useEffect(() => {
@@ -70,13 +72,16 @@ export default function TestResultSheet({
         setIsRegenerating(false)
     }, [currentIndex, open])
     
-    // Scroll prompt and response to top when index changes
+    // Scroll prompt, response, and reason to top when index changes
     useEffect(() => {
         if (promptScrollRef.current) {
             promptScrollRef.current.scrollTop = 0
         }
         if (responseScrollRef.current) {
             responseScrollRef.current.scrollTop = 0
+        }
+        if (reasoningScrollRef.current) {
+            reasoningScrollRef.current.scrollTop = 0
         }
     }, [currentIndex])
 
@@ -317,6 +322,23 @@ export default function TestResultSheet({
                             </p>
                         </div>
                     </div>
+
+                    {/* Reason */}
+                    {reasonEnabled && (
+                        <div className="flex flex-col gap-[6px]">
+                            <p className="font-medium text-[12px] leading-normal text-slate-700">
+                                Reason
+                            </p>
+                            <div
+                                ref={reasoningScrollRef}
+                                className="bg-white border border-slate-200 rounded-[6px] h-[80px] overflow-y-auto p-3"
+                            >
+                                <p className="font-medium text-[14px] leading-[20px] text-black whitespace-pre-wrap break-words">
+                                    {currentRow.reasoning || "N/A"}
+                                </p>
+                            </div>
+                        </div>
+                    )}
 
                     {/* Your Verdict */}
                     <div className="flex flex-col gap-[6px]">
