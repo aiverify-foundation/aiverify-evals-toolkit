@@ -16,9 +16,6 @@ def test_overlay_paths_exist():
     assert (
         _OVERLAY_ROOT / "adapters/metric/extension_example_metric_adapter.py"
     ).is_file()
-    assert (
-        _OVERLAY_ROOT / "adapters/connector/benchmark_extension_openai_adapter.py"
-    ).is_file()
 
 
 def test_overlay_shared_yaml_references_sample_ids():

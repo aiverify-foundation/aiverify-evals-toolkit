@@ -35,7 +35,6 @@ from domain.services.enums.feature_flag_names import FeatureFlagNames
 from domain.services.feature_flags import FeatureFlags
 
 MOONSHOT_CORE_ROOT = Path(__file__).resolve().parents[3]
-EXAMPLE_EXTENSIONS_DIR = MOONSHOT_CORE_ROOT / "benchmark-extensions.example"
 
 EXT_SYSTEM_NAME = "ext_test_provider"
 
@@ -240,15 +239,6 @@ def test_definitions_are_cached_until_reset(ext_root):
     assert service.load_definitions() == []
 
 
-def test_example_providers_json_is_valid(monkeypatch):
-    monkeypatch.setenv(be.BENCHMARK_EXTENSIONS_DIR_ENV, str(EXAMPLE_EXTENSIONS_DIR))
-
-    definitions = ExtensionProviderService().load_definitions()
-
-    assert [d["system_name"] for d in definitions] == ["benchmark_extension_openai_adapter"]
-    assert definitions[0]["adapter_module"] == "benchmark_extension_openai_adapter"
-
-
 # ------------------------------------------------------------------ seeding and recording
 
 
@@ -405,10 +395,17 @@ def _add_provider_with_config(system_name: str) -> tuple[int, int, int]:
         return provider.id, model.id, cfg.id
 
 
-def test_connector_entity_resolves_extension_adapter_module(monkeypatch, test_db_env):
+def test_connector_entity_resolves_extension_adapter_module(monkeypatch, ext_root, test_db_env):
     monkeypatch.chdir(MOONSHOT_CORE_ROOT)
-    monkeypatch.setenv(be.BENCHMARK_EXTENSIONS_DIR_ENV, str(EXAMPLE_EXTENSIONS_DIR))
-    provider_id, model_id, cfg_id = _add_provider_with_config("benchmark_extension_openai_adapter")
+    _write_providers(ext_root, {"providers": [_entry()]})
+    (ext_root / "adapters" / "connector" / "ext_test_adapter.py").write_text(
+        "from domain.ports.connector_port import ConnectorPort\n"
+        "class ExtTestAdapter(ConnectorPort):\n"
+        "    DEFAULT_CONFIG_PAIRS = {}\n"
+        "    def configure(self, connector_entity): pass\n"
+        "    async def get_response(self, prompt): return ''\n"
+    )
+    provider_id, model_id, cfg_id = _add_provider_with_config(EXT_SYSTEM_NAME)
 
     entity = DatabaseConnectorConfigService().build_connector_entity(
         llm_provider_id=provider_id,
@@ -416,7 +413,7 @@ def test_connector_entity_resolves_extension_adapter_module(monkeypatch, test_db
         llm_provider_model_config_id=cfg_id,
     )
 
-    assert entity.connector_adapter == "benchmark_extension_openai_adapter"
+    assert entity.connector_adapter == "ext_test_adapter"
     assert entity.model == "m"
     assert entity.params["temperature"] == "0.2"
 
@@ -436,15 +433,15 @@ def test_connector_entity_fails_for_extension_provider_without_overlay(monkeypat
 
 
 @pytest.mark.asyncio
-async def test_connection_test_resolves_extension_adapter_module(monkeypatch, test_db_env):
+async def test_connection_test_resolves_extension_adapter_module(monkeypatch, ext_root, test_db_env):
     from application.dto.provider_dto import TestLlmProviderConnectionBody
     from application.services.llm_provider_connection_test_service import (
         LlmProviderConnectionTestService,
     )
 
     monkeypatch.chdir(MOONSHOT_CORE_ROOT)
-    monkeypatch.setenv(be.BENCHMARK_EXTENSIONS_DIR_ENV, str(EXAMPLE_EXTENSIONS_DIR))
-    provider_id, _, _ = _add_provider_with_config("benchmark_extension_openai_adapter")
+    _write_providers(ext_root, {"providers": [_entry()]})
+    provider_id, _, _ = _add_provider_with_config(EXT_SYSTEM_NAME)
     captured = {}
 
     class _FakeAdapter:
@@ -465,4 +462,4 @@ async def test_connection_test_resolves_extension_adapter_module(monkeypatch, te
         )
 
     assert result.success is True
-    assert captured["adapter_module"] == "benchmark_extension_openai_adapter"
+    assert captured["adapter_module"] == "ext_test_adapter"
