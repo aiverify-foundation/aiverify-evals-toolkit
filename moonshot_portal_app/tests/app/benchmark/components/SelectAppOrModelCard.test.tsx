@@ -10,7 +10,7 @@ import {
 } from '@/app/benchmark/constants/customAppConfig';
 import { FeatureFlagNames } from '@/lib/featureFlags';
 
-const mockIsEnabled = jest.fn(() => false);
+const mockIsEnabled = jest.fn((_name: string) => false);
 jest.mock('@/hooks/useFeatureFlags', () => ({
   useFeatureFlags: () => ({
     flags: {},
