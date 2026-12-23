@@ -39,6 +39,14 @@ from application.services.database_custom_app_connector_config_service import (
 )
 from domain.entities.benchmark_run_entity import BenchmarkRunEntity
 from domain.services.logger import configure_logger
+from domain.services.observability import (
+    attach_trace_context,
+    detach_trace_context,
+    initialize_observability,
+    inject_trace_context,
+    shutdown_observability,
+    start_span,
+)
 from domain.services.task_manager import TaskManager
 
 
@@ -146,6 +154,7 @@ def _run_bundle_in_process(
     test_ids: Optional[List[int]] = None,
     prompts_by_test: Optional[Dict[int, int]] = None,
     continue_on_test_failure: bool = False,
+    trace_carrier: Optional[Dict[str, str]] = None,
 ) -> None:
     """
     Wrapper to run a bundle in a separate process.
@@ -166,10 +175,13 @@ def _run_bundle_in_process(
         test_ids: Optional list of benchmark_test.id to run for this bundle (subset or full).
         prompts_by_test: Optional map of benchmark_test.id to max prompts to populate per test.
         continue_on_test_failure: When True, continue remaining tests after one test fails (API path).
+        trace_carrier: Optional W3C trace context captured in the parent process.
     """
     if skip_alembic_upgrade:
         set_skip_alembic_upgrade(True)
     configure_logger(__name__)
+    initialize_observability()
+    token = attach_trace_context(trace_carrier)
     try:
         execution_service = BenchmarkExecutionService()
         execution_service.execute_bundle(
@@ -188,6 +200,8 @@ def _run_bundle_in_process(
             continue_on_test_failure=continue_on_test_failure,
         )
     finally:
+        detach_trace_context(token)
+        shutdown_observability()
         if skip_alembic_upgrade:
             set_skip_alembic_upgrade(False)
 
@@ -264,6 +278,7 @@ class BenchmarkExecutionService:
                 test_ids,
                 prompts_by_test,
                 continue_on_test_failure,
+                inject_trace_context(),
             ),
         )
         process.daemon = True
@@ -312,97 +327,108 @@ class BenchmarkExecutionService:
             DatabaseConnectorConfigError: If LLM DB connector resolution fails.
             DatabaseCustomAppConnectorConfigError: If custom app connector resolution fails.
         """
-        use_llm = (
-            llm_provider_id is not None
-            and llm_provider_model_id is not None
-            and llm_provider_model_config_id is not None
+        endpoint_type = (
+            "LLM_Provider" if llm_provider_id is not None else "Custom_App"
         )
-        use_custom_app = custom_app_id is not None and custom_app_config_id is not None
-
-        if use_llm:
-            DatabaseConnectorConfigService().build_connector_entity(
-                llm_provider_id=llm_provider_id,
-                llm_provider_model_id=llm_provider_model_id,
-                llm_provider_model_config_id=llm_provider_model_config_id,
+        with start_span(
+            "benchmark.run",
+            {
+                "moonshot.run.name": run_name,
+                "moonshot.endpoint.type": endpoint_type,
+                "moonshot.bundle.count": len(bundle_names),
+            },
+        ):
+            use_llm = (
+                llm_provider_id is not None
+                and llm_provider_model_id is not None
+                and llm_provider_model_config_id is not None
             )
-            endpoint_type = "LLM_Provider"
-        elif use_custom_app:
-            DatabaseCustomAppConnectorConfigService().build_connector_entity(
-                custom_app_id=custom_app_id,
-                custom_app_config_id=custom_app_config_id,
-            )
-            endpoint_type = "Custom_App"
-        else:
-            raise ValueError(
-                "Provide either LLM provider ids or custom app ids to start a benchmark run."
-            )
+            use_custom_app = custom_app_id is not None and custom_app_config_id is not None
 
-        config_adapter = BenchmarkTestConfigAdapter()
-        resolved_test_ids = _bundle_names_to_resolved_test_ids(
-            bundle_names, tests_by_bundle, config_adapter
-        )
-        _validate_prompts_by_test(resolved_test_ids, prompts_by_test)
-
-        logger.info(
-            "[BenchmarkExecutionService] Starting benchmark run: run_name=%s, "
-            "endpoint_type=%s, llm_provider_id=%s, llm_provider_model_id=%s, "
-            "llm_provider_model_config_id=%s, custom_app_id=%s, custom_app_config_id=%s, "
-            "bundles=%s, tests_by_bundle=%s, prompts_by_test=%s",
-            run_name,
-            endpoint_type,
-            llm_provider_id,
-            llm_provider_model_id,
-            llm_provider_model_config_id,
-            custom_app_id,
-            custom_app_config_id,
-            bundle_names,
-            tests_by_bundle,
-            prompts_by_test,
-        )
-
-        run_entity = BenchmarkRunEntity(
-            name=run_name,
-            status="running",
-            endpoint_type=endpoint_type,
-            start_time=datetime.now(timezone.utc),
-            llm_provider_id=llm_provider_id,
-            llm_provider_model_id=llm_provider_model_id,
-            llm_provider_model_config_id=llm_provider_model_config_id,
-            custom_app_id=custom_app_id,
-            custom_app_config_id=custom_app_config_id,
-        )
-        saved_run = BenchmarkRunService().save_run(run_entity)
-        run_id = saved_run.id
-        if run_id is None:
-            raise RuntimeError(
-                "BenchmarkRunService.save_run did not return a persisted run id"
-            )
-
-        pop_service = BenchmarkRunTestBundlePopulationService()
-
-        for bundle_name in bundle_names:
-            ids_for_bundle = resolved_test_ids[bundle_name]
-            try:
-                pop_service.populate_run_bundle(
-                    run_id, bundle_name, test_ids=ids_for_bundle
+            if use_llm:
+                DatabaseConnectorConfigService().build_connector_entity(
+                    llm_provider_id=llm_provider_id,
+                    llm_provider_model_id=llm_provider_model_id,
+                    llm_provider_model_config_id=llm_provider_model_config_id,
                 )
-            except ValueError as e:
-                logger.warning(
-                    f"[BenchmarkExecutionService] Skipping populate_run_bundle for run_id={run_id}, "
-                    f"bundle={bundle_name}: {e}"
+                endpoint_type = "LLM_Provider"
+            elif use_custom_app:
+                DatabaseCustomAppConnectorConfigService().build_connector_entity(
+                    custom_app_id=custom_app_id,
+                    custom_app_config_id=custom_app_config_id,
                 )
-            self.start_bundle_in_background(
-                bundle_name,
-                run_id,
+                endpoint_type = "Custom_App"
+            else:
+                raise ValueError(
+                    "Provide either LLM provider ids or custom app ids to start a benchmark run."
+                )
+
+            config_adapter = BenchmarkTestConfigAdapter()
+            resolved_test_ids = _bundle_names_to_resolved_test_ids(
+                bundle_names, tests_by_bundle, config_adapter
+            )
+            _validate_prompts_by_test(resolved_test_ids, prompts_by_test)
+
+            logger.info(
+                "[BenchmarkExecutionService] Starting benchmark run: run_name=%s, "
+                "endpoint_type=%s, llm_provider_id=%s, llm_provider_model_id=%s, "
+                "llm_provider_model_config_id=%s, custom_app_id=%s, custom_app_config_id=%s, "
+                "bundles=%s, tests_by_bundle=%s, prompts_by_test=%s",
+                run_name,
+                endpoint_type,
+                llm_provider_id,
+                llm_provider_model_id,
+                llm_provider_model_config_id,
+                custom_app_id,
+                custom_app_config_id,
+                bundle_names,
+                tests_by_bundle,
+                prompts_by_test,
+            )
+
+            run_entity = BenchmarkRunEntity(
+                name=run_name,
+                status="running",
+                endpoint_type=endpoint_type,
+                start_time=datetime.now(timezone.utc),
                 llm_provider_id=llm_provider_id,
                 llm_provider_model_id=llm_provider_model_id,
                 llm_provider_model_config_id=llm_provider_model_config_id,
                 custom_app_id=custom_app_id,
                 custom_app_config_id=custom_app_config_id,
-                test_ids=ids_for_bundle,
-                prompts_by_test=prompts_by_test,
-                continue_on_test_failure=continue_on_test_failure,
             )
+            saved_run = BenchmarkRunService().save_run(run_entity)
+            run_id = saved_run.id
+            if run_id is None:
+                raise RuntimeError(
+                    "BenchmarkRunService.save_run did not return a persisted run id"
+                )
+
+            pop_service = BenchmarkRunTestBundlePopulationService()
+
+            for bundle_name in bundle_names:
+                ids_for_bundle = resolved_test_ids[bundle_name]
+                try:
+                    pop_service.populate_run_bundle(
+                        run_id, bundle_name, test_ids=ids_for_bundle
+                    )
+                except ValueError as e:
+                    logger.warning(
+                        f"[BenchmarkExecutionService] Skipping populate_run_bundle for run_id={run_id}, "
+                        f"bundle={bundle_name}: {e}"
+                    )
+                self.start_bundle_in_background(
+                    bundle_name,
+                    run_id,
+                    llm_provider_id=llm_provider_id,
+                    llm_provider_model_id=llm_provider_model_id,
+                    llm_provider_model_config_id=llm_provider_model_config_id,
+                    custom_app_id=custom_app_id,
+                    custom_app_config_id=custom_app_config_id,
+                    test_ids=ids_for_bundle,
+                    prompts_by_test=prompts_by_test,
+                    continue_on_test_failure=continue_on_test_failure,
+                )
 
     def execute_bundle(
         self,
@@ -450,127 +476,160 @@ class BenchmarkExecutionService:
                 Ignored for file-based bundles.
             continue_on_test_failure: When True, continue remaining tests after one test fails (API path).
         """
-        try:
-            logger.info(
-                f"[BenchmarkExecutionService] Starting bundle execution for bundle: {bundle_id}"
-            )
-
-            use_llm_connector = (
-                llm_provider_id is not None
-                and llm_provider_model_id is not None
-                and llm_provider_model_config_id is not None
-            )
-            use_custom_app_connector = (
-                custom_app_id is not None and custom_app_config_id is not None
-            )
-            db_connector_entity = None
-            if use_llm_connector:
-                db_connector_entity = (
-                    DatabaseConnectorConfigService().build_connector_entity(
-                        llm_provider_id=llm_provider_id,
-                        llm_provider_model_id=llm_provider_model_id,
-                        llm_provider_model_config_id=llm_provider_model_config_id,
-                    )
-                )
-                bench_connector = ""
-            elif use_custom_app_connector:
-                db_connector_entity = (
-                    DatabaseCustomAppConnectorConfigService().build_connector_entity(
-                        custom_app_id=custom_app_id,
-                        custom_app_config_id=custom_app_config_id,
-                    )
-                )
-                bench_connector = ""
-            elif connector is not None:
-                bench_connector = connector
-            else:
-                logger.error(
-                    "[BenchmarkExecutionService] execute_bundle requires connector, "
-                    "LLM id trio, or custom app id pair"
-                )
-                return
-
-            start_time = datetime.now()
-            prompt_processor = "asyncio_prompt_processor_adapter"
-            task_manager = TaskManager()
-            config_adapter = BenchmarkTestConfigAdapter()
-            setup_service = BenchmarkRunTestSetupService()
-            effective_run_id: Optional[int] = run_id
-
-            # Prefer DB path: bundle and tests from database, create run_test + prompts, pass real test_id.
-            use_db_path = False
-            test_tuples: list[tuple[int, str, str, dict]] = (
-                []
-            )  # (test_id, test_name, dataset_system_name, metric_dict)
-
+        with start_span(
+            "benchmark.bundle",
+            {
+                "moonshot.bundle.name": bundle_id,
+                "moonshot.run.id": run_id,
+            },
+        ):
             try:
-                bundle_db_id = config_adapter.get_bundle_id_by_system_name_latest(
-                    bundle_id
+                logger.info(
+                    f"[BenchmarkExecutionService] Starting bundle execution for bundle: {bundle_id}"
                 )
-                all_bundle_test_ids = config_adapter.get_test_ids_by_bundle_id(
-                    bundle_db_id
+
+                use_llm_connector = (
+                    llm_provider_id is not None
+                    and llm_provider_model_id is not None
+                    and llm_provider_model_config_id is not None
                 )
-                if not all_bundle_test_ids:
-                    raise ValueError(f"Bundle has no tests: {bundle_id!r}")
-                if test_ids is not None:
-                    allowed = set(all_bundle_test_ids)
-                    unknown = set(test_ids) - allowed
-                    if unknown:
-                        raise ValueError(
-                            f"test_ids contains id(s) not in bundle {bundle_id!r}: {sorted(unknown)}"
+                use_custom_app_connector = (
+                    custom_app_id is not None and custom_app_config_id is not None
+                )
+                db_connector_entity = None
+                if use_llm_connector:
+                    db_connector_entity = (
+                        DatabaseConnectorConfigService().build_connector_entity(
+                            llm_provider_id=llm_provider_id,
+                            llm_provider_model_id=llm_provider_model_id,
+                            llm_provider_model_config_id=llm_provider_model_config_id,
                         )
-                    test_ids_to_run = sorted(set(test_ids))
-                    if not test_ids_to_run:
-                        raise ValueError(
-                            f"test_ids is empty after filtering for bundle {bundle_id!r}"
+                    )
+                    bench_connector = ""
+                elif use_custom_app_connector:
+                    db_connector_entity = (
+                        DatabaseCustomAppConnectorConfigService().build_connector_entity(
+                            custom_app_id=custom_app_id,
+                            custom_app_config_id=custom_app_config_id,
                         )
+                    )
+                    bench_connector = ""
+                elif connector is not None:
+                    bench_connector = connector
                 else:
-                    test_ids_to_run = list(all_bundle_test_ids)
-                if write_to_db:
-                    if effective_run_id is None:
-                        run_name = f"Bundle run: {bundle_id}"
-                        run_service = BenchmarkRunService()
-                        existing_run = run_service.get_run_by_name(run_name)
-                        if existing_run is not None and existing_run.id is not None:
-                            effective_run_id = existing_run.id
-                        else:
-                            run_entity = BenchmarkRunEntity(
-                                name=run_name,
-                                status="running",
-                                endpoint_type="LLM_Provider",
-                                start_time=datetime.now(timezone.utc),
+                    logger.error(
+                        "[BenchmarkExecutionService] execute_bundle requires connector, "
+                        "LLM id trio, or custom app id pair"
+                    )
+                    return
+
+                start_time = datetime.now()
+                prompt_processor = "asyncio_prompt_processor_adapter"
+                task_manager = TaskManager()
+                config_adapter = BenchmarkTestConfigAdapter()
+                setup_service = BenchmarkRunTestSetupService()
+                effective_run_id: Optional[int] = run_id
+
+                # Prefer DB path: bundle and tests from database, create run_test + prompts, pass real test_id.
+                use_db_path = False
+                test_tuples: list[tuple[int, str, str, dict]] = (
+                    []
+                )  # (test_id, test_name, dataset_system_name, metric_dict)
+
+                try:
+                    bundle_db_id = config_adapter.get_bundle_id_by_system_name_latest(
+                        bundle_id
+                    )
+                    all_bundle_test_ids = config_adapter.get_test_ids_by_bundle_id(
+                        bundle_db_id
+                    )
+                    if not all_bundle_test_ids:
+                        raise ValueError(f"Bundle has no tests: {bundle_id!r}")
+                    if test_ids is not None:
+                        allowed = set(all_bundle_test_ids)
+                        unknown = set(test_ids) - allowed
+                        if unknown:
+                            raise ValueError(
+                                f"test_ids contains id(s) not in bundle {bundle_id!r}: {sorted(unknown)}"
                             )
-                            saved_run = run_service.save_run(run_entity)
-                            effective_run_id = saved_run.id
+                        test_ids_to_run = sorted(set(test_ids))
+                        if not test_ids_to_run:
+                            raise ValueError(
+                                f"test_ids is empty after filtering for bundle {bundle_id!r}"
+                            )
+                    else:
+                        test_ids_to_run = list(all_bundle_test_ids)
+                    if write_to_db:
+                        if effective_run_id is None:
+                            run_name = f"Bundle run: {bundle_id}"
+                            run_service = BenchmarkRunService()
+                            existing_run = run_service.get_run_by_name(run_name)
+                            if existing_run is not None and existing_run.id is not None:
+                                effective_run_id = existing_run.id
+                            else:
+                                run_entity = BenchmarkRunEntity(
+                                    name=run_name,
+                                    status="running",
+                                    endpoint_type="LLM_Provider",
+                                    start_time=datetime.now(timezone.utc),
+                                )
+                                saved_run = run_service.save_run(run_entity)
+                                effective_run_id = saved_run.id
+                        for tid in test_ids_to_run:
+                            max_prompts = (
+                                prompts_by_test.get(tid) if prompts_by_test else None
+                            )
+                            setup_service.create_run_test_with_prompts(
+                                effective_run_id, tid, max_prompts=max_prompts
+                            )
                     for tid in test_ids_to_run:
-                        max_prompts = (
-                            prompts_by_test.get(tid) if prompts_by_test else None
+                        test_name, dataset_system_name, metric_name = (
+                            config_adapter.get_test_info(tid)
                         )
-                        setup_service.create_run_test_with_prompts(
-                            effective_run_id, tid, max_prompts=max_prompts
+                        test_tuples.append(
+                            (tid, test_name, dataset_system_name, {"name": metric_name})
                         )
-                for tid in test_ids_to_run:
-                    test_name, dataset_system_name, metric_name = (
-                        config_adapter.get_test_info(tid)
-                    )
-                    test_tuples.append(
-                        (tid, test_name, dataset_system_name, {"name": metric_name})
-                    )
-                use_db_path = True
-            except ValueError:
-                # Bundle not in DB or has no tests: will look in file below (get_bundle_by_id) and use file-based bundle if found.
-                pass
+                    use_db_path = True
+                except ValueError:
+                    # Bundle not in DB or has no tests: look in file below
+                    # (get_bundle_by_id) and use file-based bundle if found.
+                    pass
 
-            if use_db_path:
-                effective_run_id_str = (
-                    str(effective_run_id) if effective_run_id is not None else bundle_id
-                )
+                if use_db_path:
+                    effective_run_id_str = (
+                        str(effective_run_id) if effective_run_id is not None else bundle_id
+                    )
 
-                async def _run_all_db() -> list[str]:
-                    results = []
-                    for tid, test_name, dataset_system_name, metric_dict in test_tuples:
-                        if continue_on_test_failure:
-                            try:
+                    async def _run_all_db() -> list[str]:
+                        results = []
+                        for tid, test_name, dataset_system_name, metric_dict in test_tuples:
+                            if continue_on_test_failure:
+                                try:
+                                    result = await task_manager.run_benchmark(
+                                        run_id=effective_run_id_str,
+                                        test_name=test_name,
+                                        dataset=dataset_system_name,
+                                        metric=metric_dict,
+                                        connector=bench_connector,
+                                        prompt_processor=prompt_processor,
+                                        callback_fn=None,
+                                        write_result=False,
+                                        write_to_db=write_to_db,
+                                        db_run_id=effective_run_id if write_to_db else None,
+                                        test_id=tid,
+                                        connector_entity=db_connector_entity,
+                                    )
+                                except Exception as e:
+                                    logger.error(
+                                        "[BenchmarkExecutionService] Test %s failed; continuing bundle: %s",
+                                        tid,
+                                        e,
+                                        exc_info=True,
+                                    )
+                                    if write_to_db and effective_run_id is not None:
+                                        _mark_run_test_failed(effective_run_id, tid)
+                                    result = ""
+                            else:
                                 result = await task_manager.run_benchmark(
                                     run_id=effective_run_id_str,
                                     test_name=test_name,
@@ -585,53 +644,58 @@ class BenchmarkExecutionService:
                                     test_id=tid,
                                     connector_entity=db_connector_entity,
                                 )
-                            except Exception as e:
-                                logger.error(
-                                    "[BenchmarkExecutionService] Test %s failed; continuing bundle: %s",
-                                    tid,
-                                    e,
-                                    exc_info=True,
-                                )
-                                if write_to_db and effective_run_id is not None:
-                                    _mark_run_test_failed(effective_run_id, tid)
-                                result = ""
-                        else:
-                            result = await task_manager.run_benchmark(
-                                run_id=effective_run_id_str,
-                                test_name=test_name,
-                                dataset=dataset_system_name,
-                                metric=metric_dict,
-                                connector=bench_connector,
-                                prompt_processor=prompt_processor,
-                                callback_fn=None,
-                                write_result=False,
-                                write_to_db=write_to_db,
-                                db_run_id=effective_run_id if write_to_db else None,
-                                test_id=tid,
-                                connector_entity=db_connector_entity,
-                            )
-                        results.append(result)
-                    return results
+                            results.append(result)
+                        return results
 
-                eval_results = asyncio.run(_run_all_db())
-            else:
-                # Look in file for bundle (benchmark source YAML); if found, run with file-based config.
-                if test_ids is not None:
-                    logger.warning(
-                        "[BenchmarkExecutionService] execute_bundle: test_ids filter ignored "
-                        "for file-based bundle %s",
-                        bundle_id,
-                    )
-                benchmark_service = BenchmarkService(None, None)
-                bundle = benchmark_service.get_bundle_by_id(bundle_id)
-                effective_run_id_str = str(run_id) if run_id is not None else bundle_id
+                    eval_results = asyncio.run(_run_all_db())
+                else:
+                    # Look in file for bundle (benchmark source YAML); if found, run with file-based config.
+                    if test_ids is not None:
+                        logger.warning(
+                            "[BenchmarkExecutionService] execute_bundle: test_ids filter ignored "
+                            "for file-based bundle %s",
+                            bundle_id,
+                        )
+                    benchmark_service = BenchmarkService(None, None)
+                    bundle = benchmark_service.get_bundle_by_id(bundle_id)
+                    effective_run_id_str = str(run_id) if run_id is not None else bundle_id
 
-                async def _run_all_file() -> list[str]:
-                    if continue_on_test_failure:
-                        results = []
+                    async def _run_all_file() -> list[str]:
+                        if continue_on_test_failure:
+                            results = []
+                            for test in bundle.tests:
+                                try:
+                                    result = await task_manager.run_benchmark(
+                                        run_id=effective_run_id_str,
+                                        test_name=test.id,
+                                        dataset=test.dataset.id if test.dataset else "",
+                                        metric=test.metric,
+                                        connector=bench_connector,
+                                        prompt_processor=prompt_processor,
+                                        callback_fn=None,
+                                        write_result=False,
+                                        write_to_db=write_to_db,
+                                        db_run_id=run_id if write_to_db else None,
+                                        test_id=1,
+                                        connector_entity=db_connector_entity,
+                                    )
+                                except Exception as e:
+                                    logger.error(
+                                        "[BenchmarkExecutionService] Test %s failed; continuing bundle: %s",
+                                        test.id,
+                                        e,
+                                        exc_info=True,
+                                    )
+                                    if write_to_db and run_id is not None:
+                                        _mark_run_test_failed(run_id, 1)
+                                    result = ""
+                                results.append(result)
+                            return results
+
+                        tasks = []
                         for test in bundle.tests:
-                            try:
-                                result = await task_manager.run_benchmark(
+                            tasks.append(
+                                task_manager.run_benchmark(
                                     run_id=effective_run_id_str,
                                     test_name=test.id,
                                     dataset=test.dataset.id if test.dataset else "",
@@ -642,139 +706,109 @@ class BenchmarkExecutionService:
                                     write_result=False,
                                     write_to_db=write_to_db,
                                     db_run_id=run_id if write_to_db else None,
-                                    test_id=1,
+                                    test_id=1,  # Placeholder: file path does not create run_test/prompts per test
                                     connector_entity=db_connector_entity,
                                 )
-                            except Exception as e:
-                                logger.error(
-                                    "[BenchmarkExecutionService] Test %s failed; continuing bundle: %s",
-                                    test.id,
-                                    e,
-                                    exc_info=True,
-                                )
-                                if write_to_db and run_id is not None:
-                                    _mark_run_test_failed(run_id, 1)
-                                result = ""
-                            results.append(result)
-                        return results
-
-                    tasks = []
-                    for test in bundle.tests:
-                        tasks.append(
-                            task_manager.run_benchmark(
-                                run_id=effective_run_id_str,
-                                test_name=test.id,
-                                dataset=test.dataset.id if test.dataset else "",
-                                metric=test.metric,
-                                connector=bench_connector,
-                                prompt_processor=prompt_processor,
-                                callback_fn=None,
-                                write_result=False,
-                                write_to_db=write_to_db,
-                                db_run_id=run_id if write_to_db else None,
-                                test_id=1,  # Placeholder: file path does not create run_test/prompts per test
-                                connector_entity=db_connector_entity,
                             )
-                        )
-                    return await asyncio.gather(*tasks)
+                        return await asyncio.gather(*tasks)
 
-                eval_results = asyncio.run(_run_all_file())
+                    eval_results = asyncio.run(_run_all_file())
 
-            # Record the end time and calculate duration
-            end_time = datetime.now()
-            duration = (end_time - start_time).total_seconds()
+                # Record the end time and calculate duration
+                end_time = datetime.now()
+                duration = (end_time - start_time).total_seconds()
 
-            json_results = [json.loads(result) for result in eval_results if result]
+                json_results = [json.loads(result) for result in eval_results if result]
 
-            if not json_results:
-                logger.warning(
-                    f"[BenchmarkExecutionService] Bundle completed but no results were returned "
-                    f"for bundle: {bundle_id}"
-                )
-                if not (
-                    continue_on_test_failure
-                    and use_db_path
-                    and effective_run_id is not None
-                ):
-                    return
-
-            if json_results:
-                metadata_run_id = (
-                    effective_run_id
-                    if use_db_path
-                    else (run_id if run_id is not None else bundle_id)
-                )
-                run_metadata = {
-                    "run_metadata": {
-                        "run_id": metadata_run_id,
-                        "test_id": bundle_id,
-                        "start_time": start_time.strftime("%Y-%m-%d %H:%M:%S"),
-                        "end_time": end_time.strftime("%Y-%m-%d %H:%M:%S"),
-                        "duration": duration,
-                    }
-                }
-                final_results = run_metadata | {"run_results": json_results}
-                final_results_str = json.dumps(final_results, indent=4)
-
-                if write_combined_results_file:
-                    result_path = task_manager._store_results_to_local_path(
-                        bundle_id, final_results_str
+                if not json_results:
+                    logger.warning(
+                        f"[BenchmarkExecutionService] Bundle completed but no results were returned "
+                        f"for bundle: {bundle_id}"
                     )
-                    if result_path:
+                    if not (
+                        continue_on_test_failure
+                        and use_db_path
+                        and effective_run_id is not None
+                    ):
+                        return
+
+                if json_results:
+                    metadata_run_id = (
+                        effective_run_id
+                        if use_db_path
+                        else (run_id if run_id is not None else bundle_id)
+                    )
+                    run_metadata = {
+                        "run_metadata": {
+                            "run_id": metadata_run_id,
+                            "test_id": bundle_id,
+                            "start_time": start_time.strftime("%Y-%m-%d %H:%M:%S"),
+                            "end_time": end_time.strftime("%Y-%m-%d %H:%M:%S"),
+                            "duration": duration,
+                        }
+                    }
+                    final_results = run_metadata | {"run_results": json_results}
+                    final_results_str = json.dumps(final_results, indent=4)
+
+                    if write_combined_results_file:
+                        result_path = task_manager._store_results_to_local_path(
+                            bundle_id, final_results_str
+                        )
+                        if result_path:
+                            logger.info(
+                                f"[BenchmarkExecutionService] Bundle completed successfully for bundle: {bundle_id}. "
+                                f"Results written to: {result_path}"
+                            )
+                        else:
+                            logger.error(
+                                f"[BenchmarkExecutionService] Failed to write results file for bundle: {bundle_id}"
+                            )
+                    else:
                         logger.info(
                             f"[BenchmarkExecutionService] Bundle completed successfully for bundle: {bundle_id}. "
-                            f"Results written to: {result_path}"
+                            "Combined results file skipped (persisted via DB when write_to_db is enabled)."
                         )
-                    else:
-                        logger.error(
-                            f"[BenchmarkExecutionService] Failed to write results file for bundle: {bundle_id}"
-                        )
-                else:
-                    logger.info(
-                        f"[BenchmarkExecutionService] Bundle completed successfully for bundle: {bundle_id}. "
-                        "Combined results file skipped (persisted via DB when write_to_db is enabled)."
+
+                # When all run-test statuses are terminal, mark the benchmark run finished.
+                if use_db_path and effective_run_id is not None:
+                    status_repo = SqlAlchemyBenchmarkRunTestStatusRepository()
+                    run_statuses = status_repo.get_all_by_run_id(effective_run_id)
+                    success_terminal = frozenset({"completed", "completed_with_errors"})
+                    all_tests_done = (
+                        all(s.status in _TERMINAL_TEST_STATUSES for s in run_statuses)
+                        if continue_on_test_failure
+                        else all(s.status in success_terminal for s in run_statuses)
                     )
-
-            # When all run-test statuses are terminal, mark the benchmark run finished.
-            if use_db_path and effective_run_id is not None:
-                status_repo = SqlAlchemyBenchmarkRunTestStatusRepository()
-                run_statuses = status_repo.get_all_by_run_id(effective_run_id)
-                success_terminal = frozenset({"completed", "completed_with_errors"})
-                all_tests_done = (
-                    all(s.status in _TERMINAL_TEST_STATUSES for s in run_statuses)
-                    if continue_on_test_failure
-                    else all(s.status in success_terminal for s in run_statuses)
-                )
-                if run_statuses and all_tests_done:
-                    run_service = BenchmarkRunService()
-                    run_entity = run_service.get_run_by_id(effective_run_id)
-                    if run_entity is not None and run_entity.status == "running":
-                        from application.services.benchmark_run_prompt_service import (  # noqa: WPS433
-                            BenchmarkRunPromptService,
-                        )
-
-                        run_prompts = (
-                            BenchmarkRunPromptService().get_all_prompts_by_run_id(
-                                effective_run_id
+                    if run_statuses and all_tests_done:
+                        run_service = BenchmarkRunService()
+                        run_entity = run_service.get_run_by_id(effective_run_id)
+                        if run_entity is not None and run_entity.status == "running":
+                            from application.services.benchmark_run_prompt_service import (  # noqa: WPS433
+                                BenchmarkRunPromptService,
                             )
-                        )
-                        has_prompt_errors = any(
-                            p.status == "error" for p in run_prompts
-                        )
-                        run_entity.status = (
-                            "failed" if has_prompt_errors else "completed"
-                        )
-                        run_entity.end_time = datetime.now(timezone.utc)
-                        run_service.update_run(run_entity)
-                        logger.info(
-                            "[BenchmarkExecutionService] Benchmark run %s marked as %s.",
-                            effective_run_id,
-                            run_entity.status,
-                        )
 
-        except Exception as e:
-            logger.error(
-                f"[BenchmarkExecutionService] Error executing bundle for bundle {bundle_id}: {str(e)}",
-                exc_info=True,
-            )
-            # Don't re-raise the exception - background tasks should log errors but not crash
+                            run_prompts = (
+                                BenchmarkRunPromptService().get_all_prompts_by_run_id(
+                                    effective_run_id
+                                )
+                            )
+                            has_prompt_errors = any(
+                                p.status == "error" for p in run_prompts
+                            )
+                            run_entity.status = (
+                                "failed" if has_prompt_errors else "completed"
+                            )
+                            run_entity.end_time = datetime.now(timezone.utc)
+                            run_service.update_run(run_entity)
+                            logger.info(
+                                "[BenchmarkExecutionService] Benchmark run %s marked as %s.",
+                                effective_run_id,
+                                run_entity.status,
+                            )
+
+            except Exception as e:
+                logger.error(
+                    f"[BenchmarkExecutionService] Error executing bundle for bundle {bundle_id}: {str(e)}",
+                    exc_info=True,
+                )
+                # Don't re-raise the exception - background tasks should log errors but not crash

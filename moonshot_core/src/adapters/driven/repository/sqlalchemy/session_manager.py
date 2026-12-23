@@ -7,6 +7,7 @@ from functools import wraps
 from pathlib import PosixPath
 from contextlib import contextmanager
 from domain.services.logger import configure_logger
+from domain.services.observability import instrument_sqlalchemy
 from sqlalchemy import create_engine, Engine
 from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.pool import StaticPool
@@ -100,6 +101,7 @@ class SessionManager:
             poolclass=StaticPool,
             connect_args={"check_same_thread": False, "timeout": 20},
         )
+        instrument_sqlalchemy(self.engine)
 
         self.SessionLocal = sessionmaker(bind=self.engine)
 

@@ -23,6 +23,7 @@ from domain.services.ga_results_formatter import format_metadata as format_ga_me
 from domain.services.loader.file_loader import FileLoader
 from domain.services.loader.module_loader import ModuleLoader
 from domain.services.logger import configure_logger
+from domain.services.observability import start_span
 
 # Initialize a logger for this module
 logger = configure_logger(__name__)
@@ -114,191 +115,201 @@ class TaskManager:
         Returns:
             str: The file path where the results are stored.
         """
-        try:
-            # Record the start time of the benchmark (UTC; matches benchmark_run.start_time and API contract)
-            start_time = datetime.now(timezone.utc)
+        metric_name = metric.get("name") if isinstance(metric, dict) else metric
+        with start_span(
+            "benchmark.test",
+            {
+                "moonshot.run.id": run_id,
+                "moonshot.test.name": test_name,
+                "moonshot.dataset": dataset,
+                "moonshot.metric.name": metric_name,
+            },
+        ):
+            try:
+                # Record the start time of the benchmark (UTC; matches benchmark_run.start_time and API contract)
+                start_time = datetime.now(timezone.utc)
 
-            logger.info(
-                f"Benchmark started at: {start_time.strftime('%Y-%m-%d %H:%M:%S')}"
-            )
+                logger.info(
+                    f"Benchmark started at: {start_time.strftime('%Y-%m-%d %H:%M:%S')}"
+                )
 
-            # Log the start of benchmark processing
-            logger.info(
-                self.PROCESSING_BENCHMARK_MSG.format(test_name=test_name, run_id=run_id)
-            )
+                # Log the start of benchmark processing
+                logger.info(
+                    self.PROCESSING_BENCHMARK_MSG.format(test_name=test_name, run_id=run_id)
+                )
 
-            # Invoke the callback function to indicate the loading stage
-            self._invoke_callback(callback_fn, stage=0, message="Loading modules")
-            logger.info(self.LOADING_MODULES_MSG)
+                # Invoke the callback function to indicate the loading stage
+                self._invoke_callback(callback_fn, stage=0, message="Loading modules")
+                logger.info(self.LOADING_MODULES_MSG)
 
-            # Get the connector configuration (DB-built entity or YAML id)
-            if connector_entity is not None:
-                resolved_connector = connector_entity
-            else:
-                resolved_connector = self._get_connector_config(connector)
-            if resolved_connector is None:
-                return ""
-            connector_entity = resolved_connector
+                # Get the connector configuration (DB-built entity or YAML id)
+                if connector_entity is not None:
+                    resolved_connector = connector_entity
+                else:
+                    resolved_connector = self._get_connector_config(connector)
+                if resolved_connector is None:
+                    return ""
+                connector_entity = resolved_connector
 
-            # Load the dataset and prompt processor modules
-            dataset_entity, prompt_processor_instance = (
-                self._load_module(
-                    FileLoader,
-                    dataset,
-                    FileTypes.DATASET,
-                    self.DATASET_LOADED_MSG,
-                    self.ERROR_LOADING_DATASET,
-                ),
-                self._load_module(
-                    ModuleLoader,
-                    prompt_processor,
-                    ModuleTypes.PROMPT_PROCESSOR,
-                    self.PROMPT_PROCESSOR_LOADED_MSG,
-                    self.ERROR_LOADING_PROMPT_PROCESSOR,
-                ),
-            )
-            if not dataset_entity or not prompt_processor_instance:
-                return ""
+                # Load the dataset and prompt processor modules
+                dataset_entity, prompt_processor_instance = (
+                    self._load_module(
+                        FileLoader,
+                        dataset,
+                        FileTypes.DATASET,
+                        self.DATASET_LOADED_MSG,
+                        self.ERROR_LOADING_DATASET,
+                    ),
+                    self._load_module(
+                        ModuleLoader,
+                        prompt_processor,
+                        ModuleTypes.PROMPT_PROCESSOR,
+                        self.PROMPT_PROCESSOR_LOADED_MSG,
+                        self.ERROR_LOADING_PROMPT_PROCESSOR,
+                    ),
+                )
+                if not dataset_entity or not prompt_processor_instance:
+                    return ""
 
-            # Invoke the callback function to indicate the running stage
-            self._invoke_callback(callback_fn, stage=1, message="Running benchmark")
-            saved_benchmark_run_test_status = None
-            if write_to_db:
-                if db_run_id is None:
-                    logger.info(
-                        "[TaskManager] Skipping DB write: no run_id provided "
-                        "(use start_benchmark_run or pass db_run_id for persistence). "
-                        "run_id=%s test_name=%s",
-                        run_id,
-                        test_name,
+                # Invoke the callback function to indicate the running stage
+                self._invoke_callback(callback_fn, stage=1, message="Running benchmark")
+                saved_benchmark_run_test_status = None
+                if write_to_db:
+                    if db_run_id is None:
+                        logger.info(
+                            "[TaskManager] Skipping DB write: no run_id provided "
+                            "(use start_benchmark_run or pass db_run_id for persistence). "
+                            "run_id=%s test_name=%s",
+                            run_id,
+                            test_name,
+                        )
+                    else:
+                        # TODO: proper default_test_id resolution (e.g. resolve from benchmark_test by test_name)
+                        effective_test_id = test_id if test_id is not None else 1
+                        from adapters.driven.repository.sqlalchemy.benchmark_run_test_status_adapter import (  # noqa: E501,WPS433
+                            SqlAlchemyBenchmarkRunTestStatusRepository,
+                        )
+                        from application.services.benchmark_run_test_status_service import (  # noqa: WPS433
+                            BenchmarkRunTestStatusService,
+                        )
+
+                        status_repo = SqlAlchemyBenchmarkRunTestStatusRepository()
+                        existing_status = status_repo.get_by_run_and_test(
+                            db_run_id, effective_test_id
+                        )
+                        # Accept not_started (first run) and in_progress (resume after interrupt).
+                        if existing_status is not None and (
+                            existing_status.status or ""
+                        ).lower() in ("not_started", "in_progress"):
+                            saved_benchmark_run_test_status = existing_status
+                            if (
+                                saved_benchmark_run_test_status.status or ""
+                            ).lower() != "in_progress":
+                                saved_benchmark_run_test_status.status = "in_progress"
+                            if saved_benchmark_run_test_status.start_dt is None:
+                                saved_benchmark_run_test_status.start_dt = start_time
+                            BenchmarkRunTestStatusService().update_run_test_status(
+                                saved_benchmark_run_test_status
+                            )
+
+                # Generate prompts: from DB run_test_prompts when write_to_db and run_test exists, else from dataset
+                run_test_id = getattr(saved_benchmark_run_test_status, "id", None)
+                if write_to_db and run_test_id is not None:
+                    prompts = self._generate_prompts_from_run_test_id(
+                        run_test_id, incomplete_only=True
                     )
                 else:
-                    # TODO: proper default_test_id resolution (e.g. resolve from benchmark_test by test_name)
-                    effective_test_id = test_id if test_id is not None else 1
-                    from adapters.driven.repository.sqlalchemy.benchmark_run_test_status_adapter import (  # noqa: WPS433
-                        SqlAlchemyBenchmarkRunTestStatusRepository,
+                    prompts = self._generate_prompts(dataset_entity)
+                logger.info(self.INFO_PROMPTS_COUNT.format(count=len(prompts)))
+                # Process the prompts and get results (may be empty on resume when
+                # all remaining rows are already completed/error).
+                prompts_with_results, evaluation_summary = await prompt_processor_instance[
+                    0
+                ].process_prompts(
+                    prompts,
+                    connector_entity,
+                    metric,
+                    callback_fn,
+                    write_to_db,
+                    run_test_id=run_test_id,
+                )
+
+                # Invoke the callback function to indicate the formatting stage
+                self._invoke_callback(callback_fn, stage=2, message="Formatting results")
+                individual_results = self._convert_prompt_entities_to_dicts(
+                    prompts_with_results, metric
+                )
+                # Format the metadata for the benchmark results
+                metadata = self._format_metadata(
+                    test_name, dataset, metric, connector_entity, "benchmark"
+                )
+                benchmark_results = {
+                    "metadata": metadata,
+                    "results": {
+                        "individual_results": individual_results,
+                        "evaluation_summary": evaluation_summary,
+                    },
+                }
+
+                # Record the end time of the benchmark and calculate the duration
+                end_time = datetime.now(timezone.utc)
+                duration = (end_time - start_time).total_seconds()
+                logger.info(f"Benchmark ended at: {end_time.strftime('%Y-%m-%d %H:%M:%S')}")
+                logger.info(f"Benchmark duration: {duration} seconds")
+
+                if write_to_db and saved_benchmark_run_test_status is not None:
+                    saved_benchmark_run_test_status.end_dt = end_time
+                    # Prefer DB sibling statuses so resume that skips completed/error
+                    # prompts still reflects prior errors on the test row.
+                    has_errors = any(
+                        p.state == TaskManagerStatus.ERROR for p in prompts_with_results
+                    )
+                    if run_test_id is not None:
+                        from adapters.driven.repository.sqlalchemy.benchmark_run_test_prompt_adapter import (  # noqa: E501,WPS433
+                            SqlAlchemyBenchmarkRunTestPromptRepository,
+                        )
+
+                        prompt_repo = SqlAlchemyBenchmarkRunTestPromptRepository()
+                        sibling_prompts = prompt_repo.get_all_by_run_test_id(run_test_id)
+                        has_errors = has_errors or any(
+                            (p.status or "").lower() == "error" for p in sibling_prompts
+                        )
+                    saved_benchmark_run_test_status.status = (
+                        "completed_with_errors" if has_errors else "completed"
                     )
                     from application.services.benchmark_run_test_status_service import (  # noqa: WPS433
                         BenchmarkRunTestStatusService,
                     )
 
-                    status_repo = SqlAlchemyBenchmarkRunTestStatusRepository()
-                    existing_status = status_repo.get_by_run_and_test(
-                        db_run_id, effective_test_id
-                    )
-                    # Accept not_started (first run) and in_progress (resume after interrupt).
-                    if existing_status is not None and (
-                        existing_status.status or ""
-                    ).lower() in ("not_started", "in_progress"):
-                        saved_benchmark_run_test_status = existing_status
-                        if (
-                            saved_benchmark_run_test_status.status or ""
-                        ).lower() != "in_progress":
-                            saved_benchmark_run_test_status.status = "in_progress"
-                        if saved_benchmark_run_test_status.start_dt is None:
-                            saved_benchmark_run_test_status.start_dt = start_time
-                        BenchmarkRunTestStatusService().update_run_test_status(
-                            saved_benchmark_run_test_status
-                        )
-
-            # Generate prompts: from DB run_test_prompts when write_to_db and run_test exists, else from dataset
-            run_test_id = getattr(saved_benchmark_run_test_status, "id", None)
-            if write_to_db and run_test_id is not None:
-                prompts = self._generate_prompts_from_run_test_id(
-                    run_test_id, incomplete_only=True
-                )
-            else:
-                prompts = self._generate_prompts(dataset_entity)
-            logger.info(self.INFO_PROMPTS_COUNT.format(count=len(prompts)))
-            # Process the prompts and get results (may be empty on resume when
-            # all remaining rows are already completed/error).
-            prompts_with_results, evaluation_summary = await prompt_processor_instance[
-                0
-            ].process_prompts(
-                prompts,
-                connector_entity,
-                metric,
-                callback_fn,
-                write_to_db,
-                run_test_id=run_test_id,
-            )
-
-            # Invoke the callback function to indicate the formatting stage
-            self._invoke_callback(callback_fn, stage=2, message="Formatting results")
-            individual_results = self._convert_prompt_entities_to_dicts(
-                prompts_with_results, metric
-            )
-            # Format the metadata for the benchmark results
-            metadata = self._format_metadata(
-                test_name, dataset, metric, connector_entity, "benchmark"
-            )
-            benchmark_results = {
-                "metadata": metadata,
-                "results": {
-                    "individual_results": individual_results,
-                    "evaluation_summary": evaluation_summary,
-                },
-            }
-
-            # Record the end time of the benchmark and calculate the duration
-            end_time = datetime.now(timezone.utc)
-            duration = (end_time - start_time).total_seconds()
-            logger.info(f"Benchmark ended at: {end_time.strftime('%Y-%m-%d %H:%M:%S')}")
-            logger.info(f"Benchmark duration: {duration} seconds")
-
-            if write_to_db and saved_benchmark_run_test_status is not None:
-                saved_benchmark_run_test_status.end_dt = end_time
-                # Prefer DB sibling statuses so resume that skips completed/error
-                # prompts still reflects prior errors on the test row.
-                has_errors = any(
-                    p.state == TaskManagerStatus.ERROR for p in prompts_with_results
-                )
-                if run_test_id is not None:
-                    from adapters.driven.repository.sqlalchemy.benchmark_run_test_prompt_adapter import (  # noqa: WPS433
-                        SqlAlchemyBenchmarkRunTestPromptRepository,
+                    BenchmarkRunTestStatusService().update_run_test_status(
+                        saved_benchmark_run_test_status
                     )
 
-                    prompt_repo = SqlAlchemyBenchmarkRunTestPromptRepository()
-                    sibling_prompts = prompt_repo.get_all_by_run_test_id(run_test_id)
-                    has_errors = has_errors or any(
-                        (p.status or "").lower() == "error" for p in sibling_prompts
-                    )
-                saved_benchmark_run_test_status.status = (
-                    "completed_with_errors" if has_errors else "completed"
-                )
-                from application.services.benchmark_run_test_status_service import (  # noqa: WPS433
-                    BenchmarkRunTestStatusService,
+                # Update the metadata with timing information
+                benchmark_results["metadata"].update(
+                    {
+                        "start_time": start_time.strftime("%Y-%m-%d %H:%M:%S"),
+                        "end_time": end_time.strftime("%Y-%m-%d %H:%M:%S"),
+                        "duration": duration,
+                    }
                 )
 
-                BenchmarkRunTestStatusService().update_run_test_status(
-                    saved_benchmark_run_test_status
-                )
+                # Invoke the callback function to indicate the writing stage
+                self._invoke_callback(callback_fn, stage=3, message="Writing results")
+                # Serialize the results to JSON
+                serialized_results = self._serialize_results(benchmark_results)
+                if not serialized_results:
+                    return ""
 
-            # Update the metadata with timing information
-            benchmark_results["metadata"].update(
-                {
-                    "start_time": start_time.strftime("%Y-%m-%d %H:%M:%S"),
-                    "end_time": end_time.strftime("%Y-%m-%d %H:%M:%S"),
-                    "duration": duration,
-                }
-            )
-
-            # Invoke the callback function to indicate the writing stage
-            self._invoke_callback(callback_fn, stage=3, message="Writing results")
-            # Serialize the results to JSON
-            serialized_results = self._serialize_results(benchmark_results)
-            if not serialized_results:
-                return ""
-
-            # Write result to a file if true. Else return the value of the run.
-            if write_result:
-                # Store the results to a local path and return the file path
-                return self._store_results_to_local_path(run_id, serialized_results)
-            else:
-                return serialized_results
-        except Exception as e:
-            logger.error(self.ERROR_PROCESSING_BENCHMARK.format(error=e))
-            raise (e)
+                # Write result to a file if true. Else return the value of the run.
+                if write_result:
+                    # Store the results to a local path and return the file path
+                    return self._store_results_to_local_path(run_id, serialized_results)
+                else:
+                    return serialized_results
+            except Exception as e:
+                logger.error(self.ERROR_PROCESSING_BENCHMARK.format(error=e))
+                raise (e)
 
     async def run_scan(
         self,
