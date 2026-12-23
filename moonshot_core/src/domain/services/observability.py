@@ -28,18 +28,25 @@ DEFAULT_SERVICE_NAME = "moonshot-core"
 MAX_CONTENT_CHARS = 8192
 REDACTED = "***REDACTED***"
 
+# Same secret-like keys as api_failure_dump / SECRET_PARAM_KEYS, without importing
+# those modules (they import the logger, which imports this module).
 _SECRET_KEY_NAMES = frozenset(
     {
         "api_key",
         "api-key",
+        "api_key_auth_custom_header",
         "apikey",
         "authorization",
         "aws_access_key_id",
         "aws_secret_access_key",
         "aws_session_token",
+        "cookie",
         "password",
+        "proxy-authorization",
         "secret",
+        "set-cookie",
         "token",
+        "x-amz-security-token",
         "x-api-key",
         "x-goog-api-key",
         "x_api_key",
@@ -374,6 +381,7 @@ def wrap_connector(connector: Any) -> Any:
         span_name = f"chat {model}".strip() if model else "chat"
         attributes = {
             "gen_ai.operation.name": "chat",
+            "gen_ai.system": provider or system_name,
             "gen_ai.provider.name": provider,
             "gen_ai.request.model": model or "",
             "moonshot.connector.system_name": system_name,

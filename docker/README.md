@@ -17,7 +17,7 @@ Then open **http://localhost:8000**. Data persists in the named volume `moonshot
 
 **Optional OpenTelemetry traces (Jaeger):**
 
-Tracing stays off unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set. To run a local Jaeger collector with the web app:
+Tracing stays off unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Optional env vars include `OTEL_SERVICE_NAME` (default `moonshot-core`), `OTEL_SDK_DISABLED`, `OTEL_RESOURCE_ATTRIBUTES`, and `OTEL_EXPORTER_OTLP_PROTOCOL` / headers. To run a local Jaeger collector with the web app:
 
 ```bash
 docker compose -f docker/moonshot.docker-compose.yml \

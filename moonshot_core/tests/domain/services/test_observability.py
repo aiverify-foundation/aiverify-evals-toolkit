@@ -140,7 +140,9 @@ async def test_prompt_and_response_captured_when_flag_on(otel_exporter, monkeypa
     await connector.get_response("visible-prompt")
 
     chat_span = next(
-        span for span in otel_exporter.get_finished_spans() if span.name.startswith("chat")
+        span
+        for span in otel_exporter.get_finished_spans()
+        if span.name.startswith("chat")
     )
     attributes = dict(chat_span.attributes or {})
     assert attributes["moonshot.prompt"] == "visible-prompt"
@@ -153,6 +155,37 @@ def test_secret_values_are_redacted_from_captured_text(monkeypatch):
     assert "sk-live-secret" not in redacted
     assert "abcd" not in redacted
     assert "***REDACTED***" in redacted
+
+
+@pytest.mark.asyncio
+async def test_captured_span_content_redacts_secrets(otel_exporter, monkeypatch):
+    monkeypatch.setenv("MS_OTEL_CAPTURE_CONTENT", "true")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-live-secret")
+    connector = MagicMock()
+    connector.connector_entity = ConnectorEntity(
+        connector_adapter="openai",
+        model="gpt-test",
+    )
+    connector.get_response = AsyncMock(
+        return_value=ConnectorResponseEntity(response="answer api_key=abcd")
+    )
+    wrap_connector(connector)
+
+    await connector.get_response("prompt sk-live-secret")
+
+    chat_span = next(
+        span
+        for span in otel_exporter.get_finished_spans()
+        if span.name.startswith("chat")
+    )
+    attributes = dict(chat_span.attributes or {})
+    captured = (
+        f"{attributes.get('moonshot.prompt', '')} "
+        f"{attributes.get('moonshot.response', '')}"
+    )
+    assert "sk-live-secret" not in captured
+    assert "abcd" not in captured
+    assert "***REDACTED***" in captured
 
 
 def test_worker_context_restore_keeps_parent_trace_id(otel_exporter):

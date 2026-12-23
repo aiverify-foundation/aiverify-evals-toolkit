@@ -336,8 +336,9 @@ class BenchmarkExecutionService:
                 "moonshot.run.name": run_name,
                 "moonshot.endpoint.type": endpoint_type,
                 "moonshot.bundle.count": len(bundle_names),
+                "moonshot.bundle.names": ",".join(bundle_names),
             },
-        ):
+        ) as run_span:
             use_llm = (
                 llm_provider_id is not None
                 and llm_provider_model_id is not None
@@ -403,6 +404,7 @@ class BenchmarkExecutionService:
                 raise RuntimeError(
                     "BenchmarkRunService.save_run did not return a persisted run id"
                 )
+            run_span.set_attribute("moonshot.run.id", run_id)
 
             pop_service = BenchmarkRunTestBundlePopulationService()
 
