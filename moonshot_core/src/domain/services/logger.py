@@ -6,9 +6,21 @@ from pathlib import Path
 from rich.console import Console
 from rich.logging import RichHandler
 
+from domain.services.observability import current_trace_ids
+
 _ROOT_LOGGING_CONFIGURED = False
 
 _UVICORN_LOGGER_NAMES = ("uvicorn", "uvicorn.error", "uvicorn.access")
+
+
+class TraceContextFilter(logging.Filter):
+    """Attach the active OpenTelemetry trace and span ids to each log record."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        trace_id, span_id = current_trace_ids()
+        record.otelTraceID = trace_id
+        record.otelSpanID = span_id
+        return True
 
 
 def _resolve_log_file_path() -> Path:
@@ -59,9 +71,11 @@ def _ensure_root_logging() -> None:
     log_level = _get_log_level()
     file_path = _resolve_log_file_path()
     file_formatter = logging.Formatter(
-        "%(asctime)s [%(levelname)s][%(filename)s::%(funcName)s(%(lineno)d)] %(message)s"
+        "%(asctime)s [%(levelname)s][%(filename)s::%(funcName)s(%(lineno)d)] "
+        "[trace_id=%(otelTraceID)s span_id=%(otelSpanID)s] %(message)s"
     )
     console_formatter = logging.Formatter("%(message)s")
+    trace_filter = TraceContextFilter()
 
     root = logging.getLogger()
     root.setLevel(log_level)
@@ -70,12 +84,14 @@ def _ensure_root_logging() -> None:
         console_handler = RichHandler(console=Console(file=sys.stdout))
         console_handler.setLevel(log_level)
         console_handler.setFormatter(console_formatter)
+        console_handler.addFilter(trace_filter)
         root.addHandler(console_handler)
 
     if not _has_file_handler(root.handlers, file_path):
         file_handler = logging.FileHandler(str(file_path))
         file_handler.setLevel(log_level)
         file_handler.setFormatter(file_formatter)
+        file_handler.addFilter(trace_filter)
         root.addHandler(file_handler)
 
     _configure_uvicorn_loggers(log_level)

@@ -13,6 +13,7 @@ from domain.services.bedrock_mantle_web_search_constants import (
     is_allowed_region,
 )
 from domain.services.logger import get_logger
+from domain.services.observability import maybe_content_attribute, start_span
 
 TEST_CONNECTION_PROMPT = "Reply with exactly: ok"
 ADAPTER_NAME_FOR_DUMP = "BedrockMantleWebSearchAdapter"
@@ -210,39 +211,52 @@ async def run_web_search_completion(
     }
     dump_extra = {"base_url": base_url, "api": "responses.create"}
 
-    try:
-        response = await client.responses.create(
-            model=model_stripped,
-            input=prompt,
-            tools=tools,
-        )
-    except APIStatusError as exc:
-        dump_api_failure(
-            adapter_name=ADAPTER_NAME_FOR_DUMP,
-            request=request_payload,
-            error=exc,
-            model=model_stripped,
-            extra=dump_extra,
-        )
-        logger.warning(
-            "Bedrock Mantle responses.create failed status=%s",
-            exc.status_code,
-        )
-        raise _map_api_error(exc) from exc
-    except Exception as exc:
-        dump_api_failure(
-            adapter_name=ADAPTER_NAME_FOR_DUMP,
-            request=request_payload,
-            error=exc,
-            model=model_stripped,
-            extra=dump_extra,
-        )
-        logger.warning("Bedrock Mantle responses.create failed: %s", type(exc).__name__)
-        raise BedrockWebSearchError(
-            "Bedrock Mantle request failed",
-            error_code="VALIDATION_ERROR",
-        ) from exc
+    with start_span(
+        "execute_tool web_search",
+        {
+            "gen_ai.operation.name": "execute_tool",
+            "gen_ai.tool.name": "web_search",
+            "gen_ai.request.model": model_stripped,
+        },
+    ) as tool_span:
+        maybe_content_attribute(tool_span, "moonshot.prompt", prompt)
+        try:
+            response = await client.responses.create(
+                model=model_stripped,
+                input=prompt,
+                tools=tools,
+            )
+        except APIStatusError as exc:
+            dump_api_failure(
+                adapter_name=ADAPTER_NAME_FOR_DUMP,
+                request=request_payload,
+                error=exc,
+                model=model_stripped,
+                extra=dump_extra,
+            )
+            logger.warning(
+                "Bedrock Mantle responses.create failed status=%s",
+                exc.status_code,
+            )
+            raise _map_api_error(exc) from exc
+        except Exception as exc:
+            dump_api_failure(
+                adapter_name=ADAPTER_NAME_FOR_DUMP,
+                request=request_payload,
+                error=exc,
+                model=model_stripped,
+                extra=dump_extra,
+            )
+            logger.warning(
+                "Bedrock Mantle responses.create failed: %s", type(exc).__name__
+            )
+            raise BedrockWebSearchError(
+                "Bedrock Mantle request failed",
+                error_code="VALIDATION_ERROR",
+            ) from exc
 
-    text = _extract_output_text(response)
-    citations = extract_citations_from_response_payload(response)
-    return WebSearchCompletionResult(text=text, citations=citations)
+        text = _extract_output_text(response)
+        citations = extract_citations_from_response_payload(response)
+        tool_span.set_attribute("moonshot.web_search.citation_count", len(citations))
+        maybe_content_attribute(tool_span, "moonshot.response", text)
+        return WebSearchCompletionResult(text=text, citations=citations)

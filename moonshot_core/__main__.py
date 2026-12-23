@@ -74,8 +74,10 @@ def run_api(host: str, port: int, reload: bool) -> None:
     Run the FastAPI backend server.
     """
     from domain.services.logger import configure_logger
+    from domain.services.observability import initialize_observability
 
     configure_logger("moonshot.run_api")
+    initialize_observability()
 
     from entrypoints.api import serve
 
@@ -107,7 +109,10 @@ if __name__ == "__main__":
     print("Running application...")
 
     from domain.services.app_config import AppConfig
+    from domain.services.observability import initialize_observability
     from entrypoints.cli.cli import cli
+
+    initialize_observability()
 
     # Load configuration
     config = AppConfig()
