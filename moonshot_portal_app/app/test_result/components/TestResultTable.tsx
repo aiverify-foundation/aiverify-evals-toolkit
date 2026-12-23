@@ -549,7 +549,10 @@ export default function TestResultTable({
                                 </div>
                             </TableHead>
                             {reasonColumnEnabled && (
-                                <TableHead className={`${colW.text} px-0 py-2 ${colW.gap}`}>
+                                <TableHead
+                                    data-testid="test-result-table-reason-header"
+                                    className={`${colW.text} px-0 py-2 ${colW.gap}`}
+                                >
                                     <p className="font-medium text-[14px] leading-[14px] text-slate-500">Reason</p>
                                 </TableHead>
                             )}
@@ -618,7 +621,10 @@ export default function TestResultTable({
                                     </div>
                                 </TableCell>
                                 {reasonColumnEnabled && (
-                                    <TableCell className={`px-0 py-2 align-top ${colW.gap}`}>
+                                    <TableCell
+                                        data-testid="test-result-table-reason-cell"
+                                        className={`px-0 py-2 align-top ${colW.gap}`}
+                                    >
                                         <div className={`${colW.text} h-full max-h-[116px] overflow-y-auto`}>
                                             <p className="font-medium text-[14px] text-black leading-[20px] whitespace-pre-wrap break-words">
                                                 {row.reasoning}

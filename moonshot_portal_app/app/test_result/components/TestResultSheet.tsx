@@ -339,7 +339,10 @@ export default function TestResultSheet({
 
                     {/* Reason */}
                     {reasonEnabled && (
-                        <div className="flex flex-col gap-[6px]">
+                        <div
+                            data-testid="test-result-sheet-reason"
+                            className="flex flex-col gap-[6px]"
+                        >
                             <p className="font-medium text-[12px] leading-normal text-slate-700">
                                 Reason
                             </p>
@@ -347,7 +350,10 @@ export default function TestResultSheet({
                                 ref={reasoningScrollRef}
                                 className="bg-white border border-slate-200 rounded-[6px] h-[80px] overflow-y-auto p-3"
                             >
-                                <p className="font-medium text-[14px] leading-[20px] text-black whitespace-pre-wrap break-words">
+                                <p
+                                    data-testid="test-result-sheet-reason-content"
+                                    className="font-medium text-[14px] leading-[20px] text-black whitespace-pre-wrap break-words"
+                                >
                                     {currentRow.reasoning || "N/A"}
                                 </p>
                             </div>
