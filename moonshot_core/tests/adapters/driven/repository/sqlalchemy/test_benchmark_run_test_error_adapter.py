@@ -105,3 +105,23 @@ class TestSqlAlchemyBenchmarkRunTestErrorRepository:
     def test_get_latest_by_prompt_ids_empty_input(self, mock_sm_class):
         repo = SqlAlchemyBenchmarkRunTestErrorRepository()
         assert repo.get_latest_by_prompt_ids([]) == {}
+
+    def test_delete_by_prompt_ids_deletes_for_prompts(self, mock_sm_class):
+        mock_session = MagicMock()
+        mock_cm = MagicMock()
+        mock_cm.__enter__ = MagicMock(return_value=mock_session)
+        mock_cm.__exit__ = MagicMock(return_value=False)
+        mock_sm_class.get_instance.return_value.get_session.return_value = mock_cm
+
+        repo = SqlAlchemyBenchmarkRunTestErrorRepository()
+        repo.delete_by_prompt_ids([10, 20])
+
+        mock_session.query.return_value.filter.return_value.delete.assert_called_once_with(
+            synchronize_session=False
+        )
+        mock_session.flush.assert_called_once()
+
+    def test_delete_by_prompt_ids_empty_input_is_noop(self, mock_sm_class):
+        repo = SqlAlchemyBenchmarkRunTestErrorRepository()
+        repo.delete_by_prompt_ids([])
+        mock_sm_class.get_instance.return_value.get_session.assert_not_called()

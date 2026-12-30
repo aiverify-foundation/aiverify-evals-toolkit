@@ -8,7 +8,7 @@ import TestResultCompletedWithErrors, {
     groupErroredTestsByBundle,
 } from "./TestResultCompletedWithErrors"
 import { formatScorePercent } from "./scorePercent"
-import { runHasPromptErrors } from "./testCompletion"
+import { runHasBulkRegenerateTargets } from "./testCompletion"
 
 function TestResultNote() {
     const [isVisible, setIsVisible] = useState(true)
@@ -302,6 +302,8 @@ export interface TestResultOverviewProps {
     showMarginDebug?: boolean
     /** When true, show only the in-progress progress card (no charts or note). */
     isRunInProgress?: boolean
+    /** MOON-563: true while run status is "retry" ("Retrying Test Cases"). */
+    isRunRetrying?: boolean
     prompts?: BenchmarkRunTestPrompt[]
     resultBundles?: BenchmarkRunResultsBundleSummary[]
     testRunStatus?: BenchmarkRunTestStatusSummary[]
@@ -319,6 +321,7 @@ export default function TestResultOverview({
     bundleCharts = [],
     showMarginDebug = false,
     isRunInProgress = false,
+    isRunRetrying = false,
     prompts = [],
     resultBundles = [],
     testRunStatus = [],
@@ -347,7 +350,9 @@ export default function TestResultOverview({
         )
     }
 
-    const hasRunErrors = runHasPromptErrors(prompts)
+    // MOON-563: show (and keep live) the per-test cards while retrying, even
+    // though retried prompts are "running" rather than "error" right now.
+    const hasRunErrors = runHasBulkRegenerateTargets(prompts) || isRunRetrying
     const erroredTestGroups = hasRunErrors
         ? groupErroredTestsByBundle(prompts, resultBundles, testRunStatus)
         : []

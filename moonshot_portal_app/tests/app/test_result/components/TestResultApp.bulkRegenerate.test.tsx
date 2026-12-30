@@ -45,13 +45,14 @@ jest.mock("@/lib/api", () => {
 });
 
 function completedRunWithPrompts(
-  prompts: Array<Record<string, unknown>>
+  prompts: Array<Record<string, unknown>>,
+  runStatus = "completed"
 ) {
   return {
     run: {
       id: 12,
       name: "Acme run",
-      status: "completed",
+      status: runStatus,
       endpoint_type: "openai",
       endpoint_config_name: "gpt-4",
     },
@@ -177,7 +178,7 @@ describe("TestResultApp bulk regenerate failed prompts", () => {
 
     expect(
       screen.getByTestId("regenerate-failed-prompts-button")
-    ).toHaveTextContent("Regenerate failed prompts");
+    ).toHaveTextContent("Retry Test Cases with Errors");
   });
 
   it("shows the button when the flag is on and prompts have unknown evaluations", async () => {
@@ -203,6 +204,58 @@ describe("TestResultApp bulk regenerate failed prompts", () => {
       expect(
         screen.getByTestId("regenerate-failed-prompts-button")
       ).toBeInTheDocument();
+    });
+  });
+
+  it("resumes polling and shows Retrying Test Cases when a retry is already in flight (MOON-563)", async () => {
+    mockFetchRegenerateProgress.mockResolvedValue({
+      run_id: 12,
+      status: "in_progress",
+      total: 2,
+      done: 1,
+      failed: 0,
+    });
+    mockFetchBenchmarkRunResults.mockResolvedValue(
+      completedRunWithPrompts(
+        [
+          {
+            id: 1,
+            run_test_id: 1,
+            prompt_id: 1,
+            status: "completed",
+            test_id: 101,
+            test_name: "Hate",
+            score: 1,
+          },
+          {
+            id: 2,
+            run_test_id: 1,
+            prompt_id: 2,
+            status: "running",
+            test_id: 101,
+            test_name: "Hate",
+            score: 0,
+          },
+        ],
+        "retry"
+      )
+    );
+
+    render(<TestResultApp />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("test-result-status-badge")).toHaveTextContent(
+        "Retrying Test Cases"
+      );
+    });
+    expect(
+      screen.getByTestId("regenerate-failed-prompts-button")
+    ).toHaveTextContent("Retrying…");
+    expect(
+      screen.getByTestId("regenerate-failed-prompts-button")
+    ).toBeDisabled();
+    await waitFor(() => {
+      expect(mockFetchRegenerateProgress).toHaveBeenCalledWith(12);
     });
   });
 });

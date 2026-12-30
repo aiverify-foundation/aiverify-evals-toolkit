@@ -239,6 +239,30 @@ def parse_evaluation_prediction_result(raw: Optional[str]) -> Optional[Any]:
     return parsed
 
 
+def evaluation_prediction_result_is_unknown(raw: Optional[str]) -> bool:
+    """
+    True when an ``evaluation_prediction_result`` blob reports the metric
+    ``unknown`` result (bare ``"unknown"`` or ``evaluated_response`` unknown).
+
+    Shared by bulk-regenerate target selection and run/test status refresh
+    so both agree on which completed prompts still need a retry (MOON-563).
+    """
+    if raw is None:
+        return False
+    text = str(raw).strip()
+    if not text:
+        return False
+    # MetricPort.RESULT_UNKNOWN is "unknown"; kept as a literal here to avoid
+    # the DTO layer importing a domain port for one constant.
+    if text.lower() == "unknown":
+        return True
+    parsed = parse_evaluation_prediction_result(text)
+    if isinstance(parsed, dict):
+        evaluated = parsed.get("evaluated_response")
+        return isinstance(evaluated, str) and evaluated.strip().lower() == "unknown"
+    return False
+
+
 def score_from_evaluation_prediction_result(raw: Optional[str]) -> Optional[float]:
     """
     Read numeric score from ``evaluation_prediction_result`` only (never from

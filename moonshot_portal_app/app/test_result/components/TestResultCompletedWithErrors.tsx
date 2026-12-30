@@ -6,7 +6,10 @@ import {
   BenchmarkRunTestPrompt,
   BenchmarkRunTestStatusSummary,
 } from "@/lib/api";
-import { formatDurationMinutes, formatElapsedSinceStart } from "@/lib/formatTimestamp";
+import {
+  formatDurationMinutes,
+  formatElapsedSinceStart,
+} from "@/lib/formatTimestamp";
 import { testTimingMapFromRunStatus, TestTiming } from "./runProgress";
 import { SegmentedProgressBar } from "./SegmentedProgressBar";
 import {
@@ -70,10 +73,18 @@ export function groupErroredTestsByBundle(
 
   const erroredTestIds = [...promptsByTestId.keys()].filter((testId) => {
     const testPrompts = promptsByTestId.get(testId) ?? [];
-    return (
+    if (
       classifyTest(testPrompts, statusByTestId.get(testId)) ===
       "completed_with_errors"
-    );
+    ) {
+      return true;
+    }
+    // MOON-563: during a retry the test's errored prompts are "running", so
+    // classifyTest reports "incomplete"; keep the card visible and live.
+    return testPrompts.some((p) => {
+      const s = p.status?.toLowerCase() ?? "";
+      return s === "running" || s === "pending";
+    });
   });
 
   if (erroredTestIds.length === 0) return [];
@@ -122,11 +133,11 @@ export function groupErroredTestsByBundle(
 }
 
 function ErroredTestCard({ test }: { test: ErroredTestSummary }) {
-  const elapsed = !test.startDt
-    ? null
-    : test.endDt
+  const elapsed = test.startDt
+    ? test.endDt
       ? formatDurationMinutes(test.startDt, test.endDt)
-      : formatElapsedSinceStart(test.startDt, Date.now());
+      : formatElapsedSinceStart(test.startDt)
+    : null;
 
   return (
     <div className="bg-slate-50 border border-slate-200 flex items-start p-2 rounded-lg w-full">

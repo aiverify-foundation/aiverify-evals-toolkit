@@ -134,11 +134,17 @@ export default function TestResultApp() {
   const [bulkRegenError, setBulkRegenError] = useState<string | null>(null);
 
   const isRunInProgress = run?.status?.toLowerCase() === "running";
+  // MOON-563: backend persists run status "retry" during a bulk retry.
+  const isRunRetrying = run?.status?.toLowerCase() === "retry";
+  // Reload/navigation-safe: a retry already in flight on load (status
+  // "retry") resumes polling without requiring a fresh button click.
+  const isBulkRegeneratingEffective =
+    isBulkRegenerating || (isRunRetrying && regenerateEnabled);
   const showBulkRegenerate =
     regenerateEnabled &&
     !loading &&
     !isRunInProgress &&
-    (runHasBulkRegenerateTargets(prompts) || isBulkRegenerating);
+    (runHasBulkRegenerateTargets(prompts) || isBulkRegeneratingEffective);
   useEffect(() => {
     setActiveTab(TAB_OVERVIEW);
     setBundleTabScores({});
@@ -239,7 +245,8 @@ export default function TestResultApp() {
       !benchmarkRunId ||
       isStartingBulkRegen ||
       isBulkRegenerating ||
-      isRunInProgress
+      isRunInProgress ||
+      isRunRetrying
     ) {
       return;
     }
@@ -273,11 +280,12 @@ export default function TestResultApp() {
     isStartingBulkRegen,
     isBulkRegenerating,
     isRunInProgress,
+    isRunRetrying,
     refreshResults,
   ]);
 
   useEffect(() => {
-    if (!benchmarkRunId || !isBulkRegenerating) return;
+    if (!benchmarkRunId || !isBulkRegeneratingEffective) return;
 
     let cancelled = false;
     const poll = async () => {
@@ -317,7 +325,7 @@ export default function TestResultApp() {
       cancelled = true;
       window.clearInterval(interval);
     };
-  }, [benchmarkRunId, isBulkRegenerating, refreshResults]);
+  }, [benchmarkRunId, isBulkRegeneratingEffective, refreshResults]);
 
   useEffect(() => {
     if (isRunInProgress) {
@@ -560,20 +568,20 @@ export default function TestResultApp() {
                 className="font-extrabold text-[14px]"
                 data-testid="regenerate-failed-prompts-button"
                 disabled={
-                  isStartingBulkRegen || isBulkRegenerating || loading
+                  isStartingBulkRegen || isBulkRegeneratingEffective || loading
                 }
                 onClick={() => void handleBulkRegenerate()}
               >
-                {isStartingBulkRegen || isBulkRegenerating ? (
+                {isStartingBulkRegen || isBulkRegeneratingEffective ? (
                   <Loader2 className="size-3.5 animate-spin" />
                 ) : (
                   <RefreshCw className="size-3.5" />
                 )}
                 {isStartingBulkRegen
                   ? "Starting…"
-                  : isBulkRegenerating
-                    ? "Regenerating…"
-                    : "Regenerate failed prompts"}
+                  : isBulkRegeneratingEffective
+                    ? "Retrying…"
+                    : "Retry Test Cases with Errors"}
               </Button>
             )}
             {/* PDF_PREVIEW_FEATURE_START — remove with app/test_result/preview/ */}
@@ -612,7 +620,7 @@ export default function TestResultApp() {
           </div>
         </div>
 
-        {isBulkRegenerating && (
+        {isBulkRegeneratingEffective && (
           <div
             className="mt-4 flex flex-col gap-2"
             data-testid="bulk-regenerate-progress"
@@ -809,7 +817,7 @@ export default function TestResultApp() {
             testRunStatus={testRunStatus}
             onAdjustedScoreChange={setAllTabScore}
             onResultsRefresh={refreshResults}
-            isBulkRegenerating={isBulkRegenerating}
+            isBulkRegenerating={isBulkRegeneratingEffective}
           />
         </div>
       )}
@@ -836,7 +844,7 @@ export default function TestResultApp() {
               }))
             }
             onResultsRefresh={refreshResults}
-            isBulkRegenerating={isBulkRegenerating}
+            isBulkRegenerating={isBulkRegeneratingEffective}
           />
         </div>
       ))}
@@ -848,6 +856,7 @@ export default function TestResultApp() {
           bundleCharts={bundleCharts}
           showMarginDebug={showMarginDebug}
           isRunInProgress={isRunInProgress}
+          isRunRetrying={isRunRetrying}
           prompts={prompts}
           resultBundles={resultBundles}
           testRunStatus={testRunStatus}

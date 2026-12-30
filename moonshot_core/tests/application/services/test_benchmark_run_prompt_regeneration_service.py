@@ -22,9 +22,19 @@ from domain.entities.connector_entity import ConnectorEntity
 
 
 @pytest.fixture
-def service():
+def service(monkeypatch):
     BenchmarkRunPromptRegenerationService.clear_bulk_jobs_for_tests()
-    yield BenchmarkRunPromptRegenerationService()
+    # MOON-563: regeneration clears stale error rows via this repository;
+    # stub it so unit tests never touch a real DB/session manager.
+    mock_error_repo = MagicMock()
+    monkeypatch.setattr(
+        "application.services.benchmark_run_prompt_regeneration_service."
+        "SqlAlchemyBenchmarkRunTestErrorRepository",
+        MagicMock(return_value=mock_error_repo),
+    )
+    svc = BenchmarkRunPromptRegenerationService()
+    svc.mock_error_repo = mock_error_repo
+    yield svc
     BenchmarkRunPromptRegenerationService.clear_bulk_jobs_for_tests()
 
 
@@ -471,7 +481,11 @@ def test_prepare_regenerate_failed_marks_run_and_prompts_running(
     assert result.total == 2
     assert result.prompt_ids == [1, 2]
     assert result.run_test_ids == [7, 8]
-    assert run.status == "completed"
+    # MOON-563: starting a bulk retry persists run status "retry"
+    # (frontend label "Retrying Test Cases").
+    assert run.status == "retry"
+    mock_run_service.update_run.assert_called_once_with(run)
+    service.mock_error_repo.delete_by_prompt_ids.assert_called_once_with([1, 2])
     assert errored_a.status == "running"
     assert errored_b.status == "running"
     assert errored_a.prediction_result is None
@@ -482,10 +496,32 @@ def test_prepare_regenerate_failed_marks_run_and_prompts_running(
     assert errored_b.evaluation_accuracy == 0.0
     assert completed.status == "completed"
     assert completed.prediction_result == "old response"
-    mock_run_service.update_run.assert_not_called()
     progress = service.get_regenerate_failed_progress(1)
     assert progress.status == "in_progress"
     assert progress.total == 2
+
+
+@patch(
+    "application.services.benchmark_run_prompt_regeneration_service."
+    "BenchmarkRunService"
+)
+@patch(
+    "application.services.benchmark_run_prompt_regeneration_service."
+    "BenchmarkRunPromptService"
+)
+def test_prepare_regenerate_failed_conflict_when_run_retrying(
+    mock_prompt_service_class,
+    mock_run_service_class,
+    service,
+):
+    mock_run_service_class.return_value.get_run_by_id.return_value = _run(
+        status="retry"
+    )
+    with pytest.raises(
+        BenchmarkRunPromptRegenerationConflictError, match="still running"
+    ):
+        service.prepare_regenerate_failed_for_run(1)
+    mock_prompt_service_class.return_value.get_all_prompts_by_run_id.assert_not_called()
 
 
 @patch(
@@ -587,6 +623,7 @@ def test_prepare_regenerate_failed_includes_unknown_evaluation(
     assert result.total == 2
     assert result.prompt_ids == [1, 3]
     assert result.run_test_ids == [7, 8]
+    assert run.status == "retry"
     assert unknown.status == "running"
     assert unknown.prediction_result is None
     assert unknown.evaluation_prediction_result == _RUNNING_EVALUATION_RESULT

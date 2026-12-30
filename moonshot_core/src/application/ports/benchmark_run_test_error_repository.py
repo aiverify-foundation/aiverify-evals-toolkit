@@ -34,3 +34,17 @@ class BenchmarkRunTestErrorRepository(ABC):
             Map of prompt id -> latest error entity; omits prompts with no errors.
         """
         pass
+
+    @abstractmethod
+    def delete_by_prompt_ids(self, prompt_ids: list[int]) -> None:
+        """
+        Delete all error rows for the given prompt ids.
+
+        Used when a prompt is queued for (bulk) regeneration so stale
+        connector/metric errors from the previous attempt are not shown
+        while the prompt is running again (MOON-563).
+
+        Args:
+            prompt_ids: benchmark_run_test_prompt.id values to clear.
+        """
+        pass

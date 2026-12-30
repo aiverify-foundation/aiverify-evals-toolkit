@@ -16,6 +16,7 @@ from adapters.driven.repository.sqlalchemy.benchmark_run_test_prompt_adapter imp
 from adapters.driven.repository.sqlalchemy.benchmark_run_test_status_adapter import (
     SqlAlchemyBenchmarkRunTestStatusRepository,
 )
+from application.dto.run_bundle_dto import evaluation_prediction_result_is_unknown
 from application.services.benchmark_run_service import BenchmarkRunService
 from application.services.benchmark_run_test_status_service import (
     BenchmarkRunTestStatusService,
@@ -34,6 +35,16 @@ _NON_TERMINAL_TEST_STATUSES = frozenset({"in_progress", "not_started", "running"
 _TERMINAL_TEST_STATUSES = frozenset(
     {"completed", "completed_with_errors", "failed", "skipped"}
 )
+
+
+def _prompt_needs_retry(prompt: BenchmarkRunTestPromptEntity) -> bool:
+    """True for error prompts and completed prompts evaluated as unknown."""
+    status = (prompt.status or "").lower()
+    if status == "error":
+        return True
+    if status in ("running", "pending"):
+        return False
+    return evaluation_prediction_result_is_unknown(prompt.evaluation_prediction_result)
 
 
 class BenchmarkRunStatusRefreshService:
@@ -100,9 +111,16 @@ class BenchmarkRunStatusRefreshService:
         if "running" in statuses or "pending" in statuses:
             return
         has_errors = "error" in statuses
+        # MOON-563: completed prompts with an "unknown" metric evaluation
+        # still need a retry, so the test is not fully complete.
+        has_unknown = any(
+            (p.status or "").lower() not in ("error", "running", "pending")
+            and evaluation_prediction_result_is_unknown(p.evaluation_prediction_result)
+            for p in prompts
+        )
         if has_errors and statuses <= {"error"}:
             new_status = "failed"
-        elif has_errors:
+        elif has_errors or has_unknown:
             new_status = "completed_with_errors"
         elif statuses <= {"completed"}:
             new_status = "completed"
@@ -123,7 +141,9 @@ class BenchmarkRunStatusRefreshService:
         Update benchmark_run.status from all tests/prompts.
 
         Leaves run unchanged while any test is still non-terminal. Otherwise sets
-        ``failed`` if any prompt is in error, else ``completed``.
+        ``failed`` if any prompt is in error or evaluated unknown (the
+        MOON-563 ``retry`` -> ``failed``/"Completed with Errors" transition),
+        else ``completed`` (including ``retry`` -> ``completed``).
         """
         run_service = BenchmarkRunService()
         run_entity = run_service.get_run_by_id(run_id)
@@ -151,10 +171,14 @@ class BenchmarkRunStatusRefreshService:
                 continue
             all_prompts.extend(prompt_repo.get_all_by_run_test_id(st.id))
 
-        has_prompt_errors = any(
-            (p.status or "").lower() == "error" for p in all_prompts
-        )
-        new_status = "failed" if has_prompt_errors else "completed"
+        # MOON-563: a "retry" run whose prompts are still (re)running must
+        # stay "retry", even though test statuses are still terminal values
+        # from the original run until the batch finishes.
+        if any((p.status or "").lower() in ("running", "pending") for p in all_prompts):
+            return
+
+        has_prompt_failures = any(_prompt_needs_retry(p) for p in all_prompts)
+        new_status = "failed" if has_prompt_failures else "completed"
         if (run_entity.status or "").lower() == new_status:
             return
 

@@ -41,6 +41,21 @@ describe("classifyTest", () => {
     );
   });
 
+  it("returns completed_with_errors when a prompt evaluated unknown (MOON-563)", () => {
+    const prompts = [
+      prompt({ run_test_id: 1, prompt_id: 1, test_id: 10, status: "completed" }),
+      prompt({
+        run_test_id: 1,
+        prompt_id: 2,
+        test_id: 10,
+        status: "completed",
+        evaluation_prediction_result:
+          '{"score": 0, "evaluated_response": "unknown"}',
+      }),
+    ];
+    expect(classifyTest(prompts, "completed")).toBe("completed_with_errors");
+  });
+
   it("returns incomplete when prompts still pending", () => {
     const prompts = [
       prompt({ run_test_id: 1, prompt_id: 1, test_id: 10, status: "completed" }),
@@ -59,6 +74,27 @@ describe("filterPromptsForFullyCompleteTests", () => {
     const statusMap = testStatusByTestId([
       { test_id: 10, status: "completed" },
       { test_id: 20, status: "completed_with_errors" },
+    ]);
+    const filtered = filterPromptsForFullyCompleteTests(prompts, statusMap);
+    expect(filtered).toHaveLength(1);
+    expect(filtered[0].test_id).toBe(10);
+  });
+
+  it("excludes prompts from tests with unknown evaluations (MOON-563)", () => {
+    const prompts = [
+      prompt({ run_test_id: 1, prompt_id: 1, test_id: 10, status: "completed" }),
+      prompt({
+        run_test_id: 2,
+        prompt_id: 2,
+        test_id: 20,
+        status: "completed",
+        evaluation_prediction_result:
+          '{"score": 0, "evaluated_response": "unknown"}',
+      }),
+    ];
+    const statusMap = testStatusByTestId([
+      { test_id: 10, status: "completed" },
+      { test_id: 20, status: "completed" },
     ]);
     const filtered = filterPromptsForFullyCompleteTests(prompts, statusMap);
     expect(filtered).toHaveLength(1);

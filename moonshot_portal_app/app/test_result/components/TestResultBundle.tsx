@@ -93,10 +93,13 @@ export function promptToTableRow(
 
     const promptText = p.prompt_additional_info ?? "—"
     const evalPrompt = p.evaluation_prompt ?? "—"
-    const response =
-        p.error_source === "connector" && p.error_message
-            ? p.error_message
-            : (p.prediction_result ?? "—")
+    // MOON-563: while a prompt is being retried its Response cell is blank
+    // (and Evaluation shows "Retrying" via evaluationDisplayLabel).
+    const response = isPromptRunning
+        ? ""
+        : p.error_source === "connector" && p.error_message
+          ? p.error_message
+          : (p.prediction_result ?? "—")
 
     const trimmedReasoning = p.reasoning?.trim() ?? ""
     const reasoning =

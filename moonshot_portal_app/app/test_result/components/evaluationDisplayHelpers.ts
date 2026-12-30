@@ -30,7 +30,8 @@ export function evaluationDisplayLabel(
     }
 ): string {
     if (options?.isPromptRunning || evaluationBlob === "running") {
-        return "Running"
+        // MOON-563: prompts being re-run by a retry display as "Retrying".
+        return "Retrying"
     }
     if (options?.isPromptError || evaluationBlob === "error") {
         return options?.errorSource === "metric" ? "Error" : "Unknown"

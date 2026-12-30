@@ -1151,9 +1151,9 @@ async def regenerate_failed_benchmark_run_prompts(
     """
     Start regenerating all errored prompts for a benchmark run.
 
-    Gated by AIVET_OCT2026_MOON793. Marks target prompts running (does not flip
-    the parent run to running), returns immediately, and processes the batch in
-    a background task. Progress is available via GET
+    Gated by AIVET_OCT2026_MOON793. Marks target prompts running and persists
+    the parent run as ``retry`` ("Retrying Test Cases"), returns immediately,
+    and processes the batch in a background task. Progress is available via GET
     ``.../regenerate-failed-prompts/progress``. Parent test/run statuses are
     refreshed once when the batch finishes.
     """

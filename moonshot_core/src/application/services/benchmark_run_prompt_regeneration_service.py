@@ -7,19 +7,21 @@ are updated in place (same path as a normal test run).
 Single-prompt regenerate: parent test/run status refresh is handled by
 BenchmarkRunStatusRefreshService (called from the API after regenerate).
 
-Bulk regenerate: marks target prompts running (does not flip the parent run to
-running), processes error and unknown-evaluation prompts grouped by run_test_id,
-refreshes statuses once at the end, and exposes progress via a process-local
-job registry.
+Bulk regenerate: marks target prompts running, persists the parent run as
+``retry`` (frontend: "Retrying Test Cases"), processes error and
+unknown-evaluation prompts grouped by run_test_id, refreshes statuses once
+at the end, and exposes progress via a process-local job registry.
 """
 
 from __future__ import annotations
 
-import re
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import Literal
 
+from adapters.driven.repository.sqlalchemy.benchmark_run_test_error_adapter import (
+    SqlAlchemyBenchmarkRunTestErrorRepository,
+)
 from adapters.driven.repository.sqlalchemy.benchmark_run_test_prompt_adapter import (
     SqlAlchemyBenchmarkRunTestPromptRepository,
 )
@@ -34,7 +36,7 @@ from adapters.prompt_processor.asyncio_prompt_processor_adapter import (
 )
 from application.dto.run_bundle_dto import (
     BenchmarkRunTestPromptResponseDTO,
-    parse_evaluation_prediction_result,
+    evaluation_prediction_result_is_unknown,
 )
 from application.services.benchmark_run_prompt_service import BenchmarkRunPromptService
 from application.services.benchmark_run_results_query_service import (
@@ -58,7 +60,6 @@ from domain.entities.benchmark_run_test_status_entity import (
     BenchmarkRunTestStatusEntity,
 )
 from domain.entities.prompt_entity import PromptEntity
-from domain.ports.metric_port import MetricPort
 from domain.services.benchmark_extensions import (
     AdapterNotFoundError,
     ensure_adapter_available,
@@ -68,7 +69,7 @@ from domain.services.logger import configure_logger
 
 logger = configure_logger(__name__)
 
-_ACTIVE_RUN_STATUSES = frozenset({"running"})
+_ACTIVE_RUN_STATUSES = frozenset({"running", "retry"})
 _ACTIVE_TEST_STATUSES = frozenset({"in_progress", "not_started"})
 _ACTIVE_PROMPT_STATUSES = frozenset({"running", "pending"})
 # While regenerating, persist score 0 so API/UI do not show a stale pass score.
@@ -173,6 +174,12 @@ class BenchmarkRunPromptRegenerationService:
         connector_entity = self._build_connector_entity(run)
         self._assert_adapters_available([metric_name], connector_entity)
 
+        if entity.id is not None:
+            SqlAlchemyBenchmarkRunTestErrorRepository().delete_by_prompt_ids(
+                [entity.id]
+            )
+        self._clear_stale_prompt_error_fields(entity)
+
         entity.status = "running"
         entity.prediction_result = None
         entity.evaluation_prediction_result = _RUNNING_EVALUATION_RESULT
@@ -225,9 +232,9 @@ class BenchmarkRunPromptRegenerationService:
         Validate and prepare a bulk regenerate job for failed/unknown prompts.
 
         Targets prompts with ``status=error`` or completed prompts whose
-        ``evaluated_response`` is ``unknown``. Marks them ``running`` (and clears
-        stale prediction_result / evaluation) but does **not** set the parent run
-        to running.
+        ``evaluated_response`` is ``unknown``. Marks them ``running`` (clears
+        stale prediction_result / evaluation and prior error rows), and
+        persists the parent run as ``retry`` (frontend: "Retrying Test Cases").
         Registers a process-local job for progress polling. Returns a snapshot of
         prompt ids for the background worker. When there are no targets, leaves
         statuses unchanged and returns ``total=0``.
@@ -283,9 +290,14 @@ class BenchmarkRunPromptRegenerationService:
             _, _, metric_name = config_adapter.get_test_info(status_entity.test_id)
             if metric_name:
                 metric_names.add(metric_name)
-        self._assert_adapters_available(
-            sorted(metric_names), self._build_connector_entity(run)
-        )
+        connector_entity = self._build_connector_entity(run)
+        self._assert_adapters_available(sorted(metric_names), connector_entity)
+
+        prompt_ids = [p.id for p in targets if p.id is not None]
+        run_test_ids = sorted({p.run_test_id for p in targets})
+
+        if prompt_ids:
+            SqlAlchemyBenchmarkRunTestErrorRepository().delete_by_prompt_ids(prompt_ids)
 
         for entity in targets:
             entity.status = "running"
@@ -293,10 +305,14 @@ class BenchmarkRunPromptRegenerationService:
             entity.prediction_result = None
             entity.evaluation_prediction_result = _RUNNING_EVALUATION_RESULT
             entity.evaluation_accuracy = 0.0
+            self._clear_stale_prompt_error_fields(entity)
             prompt_repo.update(entity)
 
-        prompt_ids = [p.id for p in targets if p.id is not None]
-        run_test_ids = sorted({p.run_test_id for p in targets})
+        # Flip the run to "retry" last, once targets are safely running, so a
+        # failure above does not strand the run in the active "retry" status.
+        run.status = "retry"
+        run_service.update_run(run)
+
         _bulk_regen_jobs[run_id] = BulkRegenerateJobState(
             prompt_ids=list(prompt_ids),
             total=len(prompt_ids),
@@ -496,32 +512,25 @@ class BenchmarkRunPromptRegenerationService:
     @staticmethod
     def _evaluated_response_is_unknown(raw: str | None) -> bool:
         """True when evaluation blob's evaluated_response is metric unknown."""
-        if raw is None:
-            return False
-        text = str(raw).strip()
-        if not text:
-            return False
-        if text.lower() == MetricPort.RESULT_UNKNOWN.lower():
-            return True
+        return evaluation_prediction_result_is_unknown(raw)
 
-        parsed = parse_evaluation_prediction_result(text)
-        if isinstance(parsed, dict):
-            evaluated = parsed.get("evaluated_response")
-            if (
-                isinstance(evaluated, str)
-                and evaluated.strip().lower() == MetricPort.RESULT_UNKNOWN.lower()
-            ):
-                return True
+    @staticmethod
+    def _clear_stale_prompt_error_fields(
+        entity: BenchmarkRunTestPromptEntity,
+    ) -> None:
+        """
+        Clear stale error metadata on a prompt queued for regeneration.
 
-        # Fallback for blobs parse_evaluation_prediction_result cannot load.
-        match = re.search(
-            r"""\bevaluated_response['"]?\s*:\s*['"]([^'"]*)['"]""",
-            text,
-            flags=re.IGNORECASE,
-        )
-        if match is None:
-            return False
-        return match.group(1).strip().lower() == MetricPort.RESULT_UNKNOWN.lower()
+        Prompt entities today carry errors in benchmark_run_test_error
+        (deleted via the error repository); if a prompt object ever gains
+        denormalized error fields, clear them here too.
+        """
+        for field in ("error_source", "error_message"):
+            if hasattr(entity, field):
+                try:
+                    setattr(entity, field, None)
+                except (AttributeError, ValueError):
+                    pass
 
     @classmethod
     def _is_bulk_regenerate_target(cls, prompt: BenchmarkRunTestPromptEntity) -> bool:

@@ -1168,7 +1168,7 @@ export interface RegenerateFailedPromptsProgress {
 
 /**
  * Start regenerating all errored prompts for a run (background job).
- * Does not flip the parent run to running; poll progress separately.
+ * Persists the run as status "retry" ("Retrying Test Cases"); poll progress separately.
  * Gated by feature flag AIVET_OCT2026_MOON793 on the API.
  */
 export async function startRegenerateFailedBenchmarkRunPrompts(

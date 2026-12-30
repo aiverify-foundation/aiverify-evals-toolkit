@@ -105,6 +105,10 @@ export function classifyTest(
   if (promptStatuses.some((s) => s === "error")) {
     return "completed_with_errors";
   }
+  // MOON-563: tests with unknown evaluations are not shown in Overview charts.
+  if (testPrompts.some(isPromptUnknownEvaluation)) {
+    return "completed_with_errors";
+  }
   if (
     normalizedTestStatus === "completed_with_errors" ||
     normalizedTestStatus === "failed"

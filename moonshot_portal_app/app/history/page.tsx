@@ -32,6 +32,8 @@ function mapRunStatusToDisplay(status: string): string {
   const s = status.toLowerCase();
   if (s === "completed") return "Complete";
   if (s === "running") return "In Progress";
+  // MOON-563: backend persists status "retry" during a retry.
+  if (s === "retry") return "Retrying Test Cases";
   if (s === "failed" || s === "error") return "Completed with Errors";
   return status.charAt(0).toUpperCase() + status.slice(1);
 }
@@ -48,6 +50,7 @@ const createHistoryCard = ({
   const statusColors = {
     Complete: "bg-green-100 border-green-200 text-green-800",
     "In Progress": "bg-blue-100 border-blue-200 text-blue-800",
+    "Retrying Test Cases": "bg-blue-100 border-blue-200 text-blue-800",
     "Completed with Errors": "bg-red-100 border-red-200 text-red-800",
   };
 

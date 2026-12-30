@@ -49,13 +49,13 @@ describe('evaluationDisplayHelpers', () => {
       expect(evaluationDisplayLabel("{'score': 1}", 1)).toBe('Agree');
     });
 
-    it('returns Running when prompt is regenerating', () => {
+    it('returns Retrying when prompt is regenerating (MOON-563)', () => {
       expect(
         evaluationDisplayLabel('{"evaluated_response": "unknown"}', 0, {
           isPromptRunning: true,
         })
-      ).toBe('Running');
-      expect(evaluationDisplayLabel('running', 0)).toBe('Running');
+      ).toBe('Retrying');
+      expect(evaluationDisplayLabel('running', 0)).toBe('Retrying');
     });
   });
 });

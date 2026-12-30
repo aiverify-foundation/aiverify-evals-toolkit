@@ -19,6 +19,7 @@ def _prompt(
     prompt_id: int = 42,
     run_test_id: int = 7,
     status: str = "completed",
+    evaluated_response: str | None = None,
 ) -> BenchmarkRunTestPromptEntity:
     return BenchmarkRunTestPromptEntity(
         id=prompt_id,
@@ -26,6 +27,11 @@ def _prompt(
         prompt_id=3,
         status=status,
         target="safe",
+        evaluation_prediction_result=(
+            str({"score": 0, "evaluated_response": evaluated_response})
+            if evaluated_response is not None
+            else None
+        ),
     )
 
 
@@ -231,3 +237,154 @@ def test_refresh_after_bulk_updates_each_test_then_run_once(
     assert mock_status_service_class.return_value.update_run_test_status.call_count == 2
     assert run.status == "completed"
     mock_run_service.update_run.assert_called_once()
+
+
+@patch(
+    "application.services.benchmark_run_status_refresh_service."
+    "BenchmarkRunService"
+)
+@patch(
+    "application.services.benchmark_run_status_refresh_service."
+    "BenchmarkRunTestStatusService"
+)
+@patch(
+    "application.services.benchmark_run_status_refresh_service."
+    "SqlAlchemyBenchmarkRunTestStatusRepository"
+)
+@patch(
+    "application.services.benchmark_run_status_refresh_service."
+    "SqlAlchemyBenchmarkRunTestPromptRepository"
+)
+def test_refresh_retry_to_completed(
+    mock_prompt_repo_class,
+    mock_status_repo_class,
+    mock_status_service_class,
+    mock_run_service_class,
+):
+    """MOON-563: retry -> completed when all prompts succeed."""
+    status_entity = _status(
+        status="completed_with_errors",
+    )
+    mock_prompt_repo = MagicMock()
+    mock_prompt_repo.get_all_by_run_test_id.return_value = [
+        _prompt(status="completed", evaluated_response="Agree")
+    ]
+    mock_prompt_repo_class.return_value = mock_prompt_repo
+
+    mock_status_repo = MagicMock()
+    mock_status_repo.get_by_id.return_value = status_entity
+    mock_status_repo.get_all_by_run_id.return_value = [status_entity]
+    mock_status_repo_class.return_value = mock_status_repo
+
+    run = _run(status="retry")
+    mock_run_service = MagicMock()
+    mock_run_service.get_run_by_id.return_value = run
+    mock_run_service_class.return_value = mock_run_service
+
+    BenchmarkRunStatusRefreshService().refresh_after_bulk_prompt_updates(1, [7])
+
+    updated_test = (
+        mock_status_service_class.return_value.update_run_test_status.call_args[0][0]
+    )
+    assert updated_test.status == "completed"
+    assert run.status == "completed"
+
+
+@patch(
+    "application.services.benchmark_run_status_refresh_service."
+    "BenchmarkRunService"
+)
+@patch(
+    "application.services.benchmark_run_status_refresh_service."
+    "BenchmarkRunTestStatusService"
+)
+@patch(
+    "application.services.benchmark_run_status_refresh_service."
+    "SqlAlchemyBenchmarkRunTestStatusRepository"
+)
+@patch(
+    "application.services.benchmark_run_status_refresh_service."
+    "SqlAlchemyBenchmarkRunTestPromptRepository"
+)
+def test_refresh_retry_with_unknown_evaluation_stays_completed_with_errors(
+    mock_prompt_repo_class,
+    mock_status_repo_class,
+    mock_status_service_class,
+    mock_run_service_class,
+):
+    """MOON-563: retry -> failed ("Completed with Errors") if unknown remains."""
+    status_entity = _status(
+        status="completed_with_errors",
+    )
+    mock_prompt_repo = MagicMock()
+    mock_prompt_repo.get_all_by_run_test_id.return_value = [
+        _prompt(status="completed", evaluated_response="Agree"),
+        _prompt(prompt_id=43, status="completed", evaluated_response="unknown"),
+    ]
+    mock_prompt_repo_class.return_value = mock_prompt_repo
+
+    mock_status_repo = MagicMock()
+    mock_status_repo.get_by_id.return_value = status_entity
+    mock_status_repo.get_all_by_run_id.return_value = [status_entity]
+    mock_status_repo_class.return_value = mock_status_repo
+
+    run = _run(status="retry")
+    mock_run_service = MagicMock()
+    mock_run_service.get_run_by_id.return_value = run
+    mock_run_service_class.return_value = mock_run_service
+
+    BenchmarkRunStatusRefreshService().refresh_after_bulk_prompt_updates(1, [7])
+
+    updated_test = (
+        mock_status_service_class.return_value.update_run_test_status.call_args[0][0]
+    )
+    assert updated_test.status == "completed_with_errors"
+    assert run.status == "failed"
+
+
+@patch(
+    "application.services.benchmark_run_status_refresh_service."
+    "BenchmarkRunService"
+)
+@patch(
+    "application.services.benchmark_run_status_refresh_service."
+    "BenchmarkRunTestStatusService"
+)
+@patch(
+    "application.services.benchmark_run_status_refresh_service."
+    "SqlAlchemyBenchmarkRunTestStatusRepository"
+)
+@patch(
+    "application.services.benchmark_run_status_refresh_service."
+    "SqlAlchemyBenchmarkRunTestPromptRepository"
+)
+def test_refresh_keeps_retry_run_while_prompts_still_running(
+    mock_prompt_repo_class,
+    mock_status_repo_class,
+    mock_status_service_class,
+    mock_run_service_class,
+):
+    """MOON-563: mid-retry refresh must not prematurely complete the run."""
+    status_entity = _status(status="completed_with_errors")
+    mock_prompt_repo = MagicMock()
+    mock_prompt_repo.get_all_by_run_test_id.return_value = [
+        _prompt(status="completed"),
+        _prompt(prompt_id=43, status="running"),
+    ]
+    mock_prompt_repo_class.return_value = mock_prompt_repo
+
+    mock_status_repo = MagicMock()
+    mock_status_repo.get_by_id.return_value = status_entity
+    mock_status_repo.get_all_by_run_id.return_value = [status_entity]
+    mock_status_repo_class.return_value = mock_status_repo
+
+    run = _run(status="retry")
+    mock_run_service = MagicMock()
+    mock_run_service.get_run_by_id.return_value = run
+    mock_run_service_class.return_value = mock_run_service
+
+    BenchmarkRunStatusRefreshService().refresh_after_bulk_prompt_updates(1, [7])
+
+    assert run.status == "retry"
+    mock_run_service.update_run.assert_not_called()
+    mock_status_service_class.return_value.update_run_test_status.assert_not_called()

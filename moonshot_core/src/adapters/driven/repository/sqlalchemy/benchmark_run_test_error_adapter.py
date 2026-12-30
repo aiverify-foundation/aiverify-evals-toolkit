@@ -70,3 +70,13 @@ class SqlAlchemyBenchmarkRunTestErrorRepository(BenchmarkRunTestErrorRepository)
             session.add(model)
             session.flush()
             return self._model_to_entity(model)
+
+    @override
+    def delete_by_prompt_ids(self, prompt_ids: list[int]) -> None:
+        if not prompt_ids:
+            return
+        with self.session_manager.get_session() as session:
+            session.query(BenchmarkRunTestErrorModel).filter(
+                BenchmarkRunTestErrorModel.benchmark_run_test_prompt_id.in_(prompt_ids)
+            ).delete(synchronize_session=False)
+            session.flush()

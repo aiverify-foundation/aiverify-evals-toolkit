@@ -1,5 +1,5 @@
 import { BenchmarkRunTestPrompt } from "@/lib/api";
-import { runHasPromptErrors } from "./testCompletion";
+import { isPromptUnknownEvaluation, runHasPromptErrors } from "./testCompletion";
 
 /** Display label for benchmark_run.status in results UI. */
 export function mapRunStatusLabel(
@@ -9,7 +9,13 @@ export function mapRunStatusLabel(
   const s = status.toLowerCase();
   if (s === "completed") return "Complete";
   if (s === "running") return "In Progress";
-  if ((s === "failed" || s === "error") && runHasPromptErrors(prompts)) {
+  // MOON-563: backend persists benchmark_run.status="retry" while errored
+  // test cases are being retried; the display string is longer.
+  if (s === "retry") return "Retrying Test Cases";
+  if (
+    (s === "failed" || s === "error") &&
+    (runHasPromptErrors(prompts) || prompts.some(isPromptUnknownEvaluation))
+  ) {
     return "Completed with Errors";
   }
   if (s === "failed" || s === "error") return "Failed";
@@ -25,7 +31,7 @@ export function runStatusBadgeClassName(
   if (label === "Complete") {
     return "bg-green-100 border-green-200 text-green-800";
   }
-  if (label === "In Progress") {
+  if (label === "In Progress" || label === "Retrying Test Cases") {
     return "bg-blue-100 border-blue-200 text-blue-800";
   }
   if (label === "Completed with Errors" || label === "Failed") {
