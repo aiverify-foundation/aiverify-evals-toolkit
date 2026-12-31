@@ -14,6 +14,7 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, Response
 
 from domain.services.logger import configure_logger
+from domain.services.observability import initialize_observability, instrument_fastapi
 
 logger = configure_logger(__name__)
 
@@ -183,6 +184,9 @@ app = FastAPI(
 
 # Comment out this import to disable CORS middleware ( This is used for local development only)
 configure_cors_middleware(app)
+
+initialize_observability()
+instrument_fastapi(app)
 
 
 def _adapter_aware_detail(exc: Exception) -> Union[dict, str]:
@@ -1395,6 +1399,8 @@ def serve(host: str = "0.0.0.0", port: int = 8000, reload: bool = True):
     from entrypoints.feature_flag_codegen import maybe_generate_feature_flags
 
     maybe_generate_feature_flags()
+    initialize_observability()
+    instrument_fastapi(app)
     uvicorn.run(
         "src.entrypoints.api:app",
         host=host,

@@ -15,6 +15,17 @@ docker compose -f docker/moonshot.docker-compose.yml up --build
 
 Then open **http://localhost:8000**. Data persists in the named volume `moonshot-cicd-data-volume`.
 
+**Optional OpenTelemetry traces (Jaeger):**
+
+Tracing stays off unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Optional env vars include `OTEL_SERVICE_NAME` (default `moonshot-core`), `OTEL_SDK_DISABLED`, `OTEL_RESOURCE_ATTRIBUTES`, and `OTEL_EXPORTER_OTLP_PROTOCOL` / headers. To run a local Jaeger collector with the web app:
+
+```bash
+docker compose -f docker/moonshot.docker-compose.yml \
+  -f docker/moonshot.observability.docker-compose.yml up --build
+```
+
+Open the Jaeger UI at **http://localhost:16686**. Prompt and response text are omitted from spans unless `MS_OTEL_CAPTURE_CONTENT=true`.
+
 **Manual build/run:**
 
 ```bash
@@ -56,5 +67,6 @@ Playwright system tests run on the host (not via Docker):
 |------|------|
 | [`moonshot.Dockerfile`](moonshot.Dockerfile) | Moonshot CLI + static portal |
 | [`moonshot.docker-compose.yml`](moonshot.docker-compose.yml) | Local Moonshot web with persistent volume |
+| [`moonshot.observability.docker-compose.yml`](moonshot.observability.docker-compose.yml) | Optional Jaeger overlay for OTLP traces |
 | [`process-check-app.Dockerfile`](process-check-app.Dockerfile) | Process Checks Streamlit image |
 | [`../scripts/run-e2e-tests.sh`](../scripts/run-e2e-tests.sh) | Host-native Playwright E2E |

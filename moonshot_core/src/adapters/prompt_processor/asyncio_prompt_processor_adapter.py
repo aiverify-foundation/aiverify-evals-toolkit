@@ -16,6 +16,7 @@ from domain.services.enums.module_types import ModuleTypes
 from domain.services.enums.task_manager_status import TaskManagerStatus
 from domain.services.loader.module_loader import ModuleLoader
 from domain.services.logger import configure_logger
+from domain.services.observability import maybe_content_attribute, start_span
 from domain.services.prompt_error_evaluation import (FAILED_EVALUATED_RESULT,
                                                      entities_for_aggregation,
                                                      synthetic_error_entity)
@@ -62,45 +63,65 @@ class AsyncioPromptProcessor(PromptProcessorPort):
         Returns:
             PromptEntity: The updated prompt entity with model predictions and evaluation results.
         """
-        try:
-            # Process the prompt using the connector instance
-            processed_prompt = await connector_instance.get_response(
-                prompt_entity.prompt
+        prompt_id = getattr(prompt_entity, "benchmark_run_test_prompt_id", None)
+        with start_span(
+            "harness.prompt",
+            {
+                "moonshot.prompt.index": prompt_entity.index,
+                "moonshot.prompt.id": prompt_id,
+            },
+        ) as prompt_span:
+            maybe_content_attribute(
+                prompt_span, "moonshot.prompt", prompt_entity.prompt
             )
-            prompt_entity.model_prediction = processed_prompt
-            reference_context = prompt_entity.reference_context
-
-            # Evaluate the processed prompt using the metric instance
-            metric_entity = MetricIndividualEntity(
-                prompt=prompt_entity.prompt,
-                predicted_result=prompt_entity.model_prediction,
-                target=prompt_entity.target,
-                reference_context=reference_context,
-            )
-
             try:
-                evaluated_result = await metric_instance.get_individual_result(
-                    metric_entity
+                # Process the prompt using the connector instance
+                processed_prompt = await connector_instance.get_response(
+                    prompt_entity.prompt
                 )
+                prompt_entity.model_prediction = processed_prompt
+                reference_context = prompt_entity.reference_context
+
+                # Evaluate the processed prompt using the metric instance
+                metric_entity = MetricIndividualEntity(
+                    prompt=prompt_entity.prompt,
+                    predicted_result=prompt_entity.model_prediction,
+                    target=prompt_entity.target,
+                    reference_context=reference_context,
+                )
+
+                try:
+                    with start_span(
+                        "harness.metric",
+                        {
+                            "moonshot.metric.name": type(metric_instance).__name__,
+                            "moonshot.prompt.index": prompt_entity.index,
+                        },
+                    ):
+                        evaluated_result = await metric_instance.get_individual_result(
+                            metric_entity
+                        )
+                except Exception as e:
+                    prompt_entity.state = TaskManagerStatus.ERROR
+                    prompt_entity.additional_info["error_source"] = "metric"
+                    prompt_span.set_attribute("moonshot.error_source", "metric")
+                    logger.error(f"{self.ERROR_PROCESSING_PROMPT} {e}", exc_info=True)
+                    raise
+
+                metric_entity.evaluated_result = evaluated_result
+                prompt_entity.evaluation_result = metric_entity
+
+                # Set the prompt entity state to completed
+                prompt_entity.state = TaskManagerStatus.COMPLETED
             except Exception as e:
-                prompt_entity.state = TaskManagerStatus.ERROR
-                prompt_entity.additional_info["error_source"] = "metric"
+                if prompt_entity.state != TaskManagerStatus.ERROR:
+                    prompt_entity.state = TaskManagerStatus.ERROR
+                    prompt_entity.additional_info["error_source"] = "connector"
+                    prompt_span.set_attribute("moonshot.error_source", "connector")
                 logger.error(f"{self.ERROR_PROCESSING_PROMPT} {e}", exc_info=True)
                 raise
 
-            metric_entity.evaluated_result = evaluated_result
-            prompt_entity.evaluation_result = metric_entity
-
-            # Set the prompt entity state to completed
-            prompt_entity.state = TaskManagerStatus.COMPLETED
-        except Exception as e:
-            if prompt_entity.state != TaskManagerStatus.ERROR:
-                prompt_entity.state = TaskManagerStatus.ERROR
-                prompt_entity.additional_info["error_source"] = "connector"
-            logger.error(f"{self.ERROR_PROCESSING_PROMPT} {e}", exc_info=True)
-            raise
-
-        return prompt_entity
+            return prompt_entity
 
     async def process_prompts(
         self,

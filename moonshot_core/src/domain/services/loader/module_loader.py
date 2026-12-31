@@ -13,6 +13,7 @@ from domain.services.loader.loader_types.prompt_processor_loader import (
     PromptProcessorLoader,
 )
 from domain.services.logger import configure_logger
+from domain.services.observability import wrap_loaded_connector
 
 # Initialize a logger for this module
 logger = configure_logger(__name__)
@@ -71,7 +72,10 @@ class ModuleLoader:
                 )
 
             # Use the specialized loader to fetch and instantiate the module
-            return loader_cls(storage_adapter).load(module_name)
+            loaded = loader_cls(storage_adapter).load(module_name)
+            if module_type == ModuleTypes.CONNECTOR:
+                return wrap_loaded_connector(loaded)
+            return loaded
         except Exception as e:
             # Log the error if loading fails
             logger.error(

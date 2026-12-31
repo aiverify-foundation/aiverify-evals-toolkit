@@ -157,6 +157,7 @@ class TestStartBenchmarkRunIntegration:
                 passed_test_ids,
                 passed_prompts_by_test,
                 passed_continue_on_test_failure,
+                passed_trace_carrier,
             ) = args
             assert passed_run_id == run_id
             assert skip_alembic is True
@@ -168,6 +169,7 @@ class TestStartBenchmarkRunIntegration:
             assert passed_test_ids == [101, 102]
             assert passed_prompts_by_test is None
             assert passed_continue_on_test_failure is False
+            assert isinstance(passed_trace_carrier, dict)
             started_bundles.append(bundle_name)
         assert started_bundles == bundle_names
 
