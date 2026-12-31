@@ -10,12 +10,12 @@ import {
 
 describe('productBranding', () => {
   it('exposes PRODUCT_VERSION as semver without v prefix', () => {
-    expect(PRODUCT_VERSION).toBe('1.0.0');
-    expect(formatLandingVersion()).toBe('1.0.0');
+    expect(PRODUCT_VERSION).toBe('1.0.1');
+    expect(formatLandingVersion()).toBe('1.0.1');
   });
 
   it('formats report version with v prefix', () => {
-    expect(formatReportVersion()).toBe('v 1.0.0');
+    expect(formatReportVersion()).toBe('v 1.0.1');
   });
 
   it('returns header product names by branding flag', () => {
@@ -31,13 +31,13 @@ describe('productBranding', () => {
   it('splits test tool into product name and version lines', () => {
     expect(getTestToolReportLines(true)).toEqual([
       'AI Verify Evals Toolkit',
-      'v 1.0.0',
+      'v 1.0.1',
     ]);
-    expect(getTestToolReportLines(false)).toEqual(['Project Moonshot', 'v 1.0.0']);
+    expect(getTestToolReportLines(false)).toEqual(['Project Moonshot', 'v 1.0.1']);
   });
 
   it('joins test tool lines for newline-separated label', () => {
-    expect(getTestToolLabel(true)).toBe('AI Verify Evals Toolkit\nv 1.0.0');
-    expect(getTestToolLabel(false)).toBe('Project Moonshot\nv 1.0.0');
+    expect(getTestToolLabel(true)).toBe('AI Verify Evals Toolkit\nv 1.0.1');
+    expect(getTestToolLabel(false)).toBe('Project Moonshot\nv 1.0.1');
   });
 });

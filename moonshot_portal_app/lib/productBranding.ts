@@ -1,4 +1,4 @@
-export const PRODUCT_VERSION = '1.0.0';
+export const PRODUCT_VERSION = '1.0.1';
 
 export function formatLandingVersion(): string {
   return PRODUCT_VERSION;
