@@ -946,3 +946,19 @@ async def test_process_prompts_saves_reason_when_another_prompt_fails(
     assert states[10] == TaskManagerStatus.COMPLETED
     assert states[11] == TaskManagerStatus.ERROR
     mock_reasoning_service.save_if_present.assert_called_once_with(10, evaluated)
+
+
+def test_extract_evaluation_accuracy_handles_dict_scalars_and_nonfinite():
+    assert AsyncioPromptProcessor._extract_evaluation_accuracy({"score": 0.75}) == 0.75
+    assert AsyncioPromptProcessor._extract_evaluation_accuracy({"score": 0.0}) == 0.0
+    assert AsyncioPromptProcessor._extract_evaluation_accuracy(0.9) == 0.9
+    assert AsyncioPromptProcessor._extract_evaluation_accuracy({"accuracy": True}) is None
+    assert AsyncioPromptProcessor._extract_evaluation_accuracy({"score": True}) is None
+    assert AsyncioPromptProcessor._extract_evaluation_accuracy({"score": float("nan")}) is None
+    assert AsyncioPromptProcessor._extract_evaluation_accuracy({"score": float("inf")}) is None
+    assert AsyncioPromptProcessor._extract_evaluation_accuracy({"score": float("-inf")}) is None
+    assert AsyncioPromptProcessor._extract_evaluation_accuracy(float("nan")) is None
+    assert AsyncioPromptProcessor._extract_evaluation_accuracy(float("inf")) is None
+    assert AsyncioPromptProcessor._extract_evaluation_accuracy(float("-inf")) is None
+    assert AsyncioPromptProcessor._extract_evaluation_accuracy(True) is None
+    assert AsyncioPromptProcessor._extract_evaluation_accuracy(None) is None
