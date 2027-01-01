@@ -79,7 +79,7 @@ def test_get_metric_connectors_success(mocker):
     mock_connector = mocker.MagicMock()
     mock_module_loader = mocker.MagicMock()
     
-    mock_module_loader.load.return_value = mock_connector
+    mock_module_loader.load.return_value = (mock_connector, "openai")
     mocker.patch('adapters.metric.accuracy_adapter.ModuleLoader', mock_module_loader)
     
     adapter = AccuracyAdapter.__new__(AccuracyAdapter)

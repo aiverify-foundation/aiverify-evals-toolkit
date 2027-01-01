@@ -1,4 +1,5 @@
 import asyncio
+import math
 from typing import Callable
 
 from application.services.benchmark_run_test_prompt_metric_reasoning_service import \
@@ -44,6 +45,26 @@ class AsyncioPromptProcessor(PromptProcessorPort):
     )
     ERROR_LOADING_METRIC = "[AsyncioPromptProcessor] Failed to load the metric module."
     ERROR_PROCESSING_PROMPT = "[AsyncioPromptProcessor] Failed to process prompt."
+
+    @staticmethod
+    def _extract_evaluation_accuracy(evaluated: object) -> float | None:
+        if isinstance(evaluated, bool):
+            return None
+        if isinstance(evaluated, (int, float)):
+            try:
+                value = float(evaluated)
+            except OverflowError:
+                return None
+            return value if math.isfinite(value) else None
+        if isinstance(evaluated, dict):
+            score = evaluated.get("score")
+            if isinstance(score, (int, float)) and not isinstance(score, bool):
+                try:
+                    value = float(score)
+                except OverflowError:
+                    return None
+                return value if math.isfinite(value) else None
+        return None
 
     async def process_single_prompt(
         self,
@@ -293,9 +314,7 @@ class AsyncioPromptProcessor(PromptProcessorPort):
                                     str(evaluated) if evaluated is not None else None
                                 )
                                 entity.evaluation_accuracy = (
-                                    float(evaluated)
-                                    if isinstance(evaluated, (int, float))
-                                    else None
+                                    self._extract_evaluation_accuracy(evaluated)
                                 )
                             else:
                                 entity.evaluation_prediction_result = str(

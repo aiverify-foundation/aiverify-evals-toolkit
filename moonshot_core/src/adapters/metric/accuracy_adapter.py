@@ -85,7 +85,7 @@ class AccuracyAdapter(MetricPort):
                 )
             )
             if metric_connector_config.connector_adapter:
-                metric_connector_instance = ModuleLoader.load(
+                metric_connector_instance, _ = ModuleLoader.load(
                     metric_connector_config.connector_adapter, ModuleTypes.CONNECTOR
                 )
                 metric_connector_instance.configure(metric_connector_config)
